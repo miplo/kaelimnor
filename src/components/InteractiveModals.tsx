@@ -23,7 +23,11 @@ import {
   X,
 } from 'lucide-react';
 import { CARD_DEF_BY_ID, DECK_META } from '../data/cardCatalog';
-import { EVENT_INTERVAL_TURNS, WORLD_EVENT_BY_ID } from '../data/eventCatalog';
+import {
+  EVENT_INTERVAL_TURNS,
+  getEventNumberForTurn,
+  WORLD_EVENT_BY_ID,
+} from '../data/eventCatalog';
 import { useCardZoom } from './CardZoomContext';
 import {
   ADJACENCY_BY_NODE,
@@ -870,7 +874,7 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
               <div>
                 <div className="font-display font-semibold text-[#e8d5a8]">Surcharge & Évènements</div>
                 <p className="mt-1 text-[11px] text-[#94a3b8]">
-                  Surcharge : +1 PA ({SURCHARGE_COST_GOLD} Or + {SURCHARGE_COST_LUMINETH} Lum., 1/tour). Évènement mondial aléatoire tous les {EVENT_INTERVAL_TURNS} tours (20 cartes).
+                  Surcharge : +1 PA ({SURCHARGE_COST_GOLD} Or + {SURCHARGE_COST_LUMINETH} Lum., 1/tour). Évènement mondial dès le Tour 2 puis tous les {EVENT_INTERVAL_TURNS} tours (20 cartes).
                 </p>
               </div>
               <div>
@@ -1048,7 +1052,7 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
               <strong className="text-[#38bdf8]">Vol (Ailé) :</strong> -1 PM terrains · survole ennemis & Sables · Océan Sombre · Esquive aérienne
             </span>
             <span>
-              <strong className="text-[#fbbf24]">Évènements :</strong> 1 évènement aléatoire global tous les {EVENT_INTERVAL_TURNS} tours (Tours 4, 8, 12, 16, 20)
+              <strong className="text-[#fbbf24]">Évènements :</strong> 1 évènement aléatoire global dès le Tour 2 puis tous les {EVENT_INTERVAL_TURNS} tours (Tours 2, 6, 10, 14, 18)
             </span>
           </div>
 
@@ -1093,7 +1097,7 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
   if (eventOverlay) {
     const evDef = WORLD_EVENT_BY_ID[eventOverlay.id];
     if (evDef) {
-      const eventNum = Math.min(5, Math.max(1, Math.round(eventOverlay.triggeredTurn / EVENT_INTERVAL_TURNS)));
+      const eventNum = getEventNumberForTurn(eventOverlay.triggeredTurn);
       return (
         <div
           onClick={() => onCloseEventOverlay?.()}

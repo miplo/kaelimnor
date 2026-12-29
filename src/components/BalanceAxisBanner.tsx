@@ -201,7 +201,7 @@ export const BalanceAxisBanner: React.FC<BalanceAxisBannerProps> = ({
         </div>
       </div>
 
-      {/* Clearly Visible Active World Event Panel (triggered every 4 turns: Tours 4, 8, 12, 16, 20) */}
+      {/* Clearly Visible Active World Event Panel (triggered every 4 turns starting at Turn 2: Tours 2, 6, 10, 14, 18) */}
       <button
         type="button"
         onClick={() => activeEventDef && onInspectEvent?.()}
@@ -209,7 +209,7 @@ export const BalanceAxisBanner: React.FC<BalanceAxisBannerProps> = ({
         title={
           activeEventDef
             ? `Évènement actif : ${activeEventDef.name} — Cliquer pour afficher les détails`
-            : `Un évènement aléatoire global survient tous les ${EVENT_INTERVAL_TURNS} tours (Tours 4, 8, 12, 16, 20)`
+            : `Un évènement aléatoire global survient dès le Tour 2 puis tous les ${EVENT_INTERVAL_TURNS} tours (Tours 2, 6, 10, 14, 18)`
         }
         className={`w-full sm:w-[238px] xl:w-[272px] self-stretch shrink-0 rounded-md border px-3 py-2 text-left flex flex-col justify-between transition-colors ${
           activeEventDef

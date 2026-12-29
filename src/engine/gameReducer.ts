@@ -6,7 +6,7 @@ import {
 } from '../data/cardCatalog';
 import {
   buildShuffledEventDeck,
-  EVENT_INTERVAL_TURNS,
+  isEventTriggerTurn,
   WORLD_EVENT_BY_ID,
 } from '../data/eventCatalog';
 import {
@@ -3428,8 +3428,8 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
         arcadiaTruce: nextArcadiaTruce,
       };
 
-      // Global Random Event trigger every 4 turns (Tours 4, 8, 12, 16, 20 — up to 5 per game)
-      if (isLastPlayerInRound && nextTurn % EVENT_INTERVAL_TURNS === 0 && nextTurn <= MAX_TURNS) {
+      // Global Random Event trigger starting at Turn 2 then every 4 turns (Tours 2, 6, 10, 14, 18 — 5 per game)
+      if (isLastPlayerInRound && isEventTriggerTurn(nextTurn, MAX_TURNS)) {
         const pool =
           nextState.eventDeck && nextState.eventDeck.length > 0
             ? [...nextState.eventDeck]

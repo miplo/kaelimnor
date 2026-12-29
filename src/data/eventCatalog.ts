@@ -21,7 +21,20 @@ export interface WorldEventDef {
   flavor: string;
 }
 
+export const FIRST_EVENT_TURN = 2;
 export const EVENT_INTERVAL_TURNS = 4;
+
+export function isEventTriggerTurn(turn: number, maxTurns = 20): boolean {
+  return (
+    turn >= FIRST_EVENT_TURN &&
+    turn <= maxTurns &&
+    (turn - FIRST_EVENT_TURN) % EVENT_INTERVAL_TURNS === 0
+  );
+}
+
+export function getEventNumberForTurn(turn: number): number {
+  return Math.min(5, Math.max(1, Math.floor((turn - FIRST_EVENT_TURN) / EVENT_INTERVAL_TURNS) + 1));
+}
 
 export const WORLD_EVENTS: WorldEventDef[] = [
   {
@@ -227,6 +240,10 @@ export function buildShuffledEventDeck(): string[] {
 }
 
 export function getNextEventTurn(currentTurn: number, maxTurns = 20): number | null {
-  const next = Math.floor(currentTurn / EVENT_INTERVAL_TURNS) * EVENT_INTERVAL_TURNS + EVENT_INTERVAL_TURNS;
+  if (currentTurn < FIRST_EVENT_TURN) {
+    return FIRST_EVENT_TURN <= maxTurns ? FIRST_EVENT_TURN : null;
+  }
+  const steps = Math.floor((currentTurn - FIRST_EVENT_TURN) / EVENT_INTERVAL_TURNS) + 1;
+  const next = FIRST_EVENT_TURN + steps * EVENT_INTERVAL_TURNS;
   return next <= maxTurns ? next : null;
 }
