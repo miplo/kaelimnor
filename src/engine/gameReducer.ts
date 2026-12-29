@@ -35,7 +35,11 @@ import {
   hasForgeronCombatShield,
   MAX_COMBAT_STRENGTH,
 } from './combat';
-import { computeGroupReachableNodes, getNodesWithinSegments } from './dijkstra';
+import {
+  BOOST_MOVE_BONUS_PM,
+  computeGroupReachableNodes,
+  getNodesWithinSegments,
+} from './dijkstra';
 
 export const STORAGE_KEY = 'kaelimnor_v3_save_v1';
 export const MAX_GOLD = 6;
@@ -156,17 +160,39 @@ export function getDeployableNodes(state: GameState, playerId: PlayerId): string
   );
 }
 
-/** Max actions allowed for the active player this turn (3 base + V3 bonus actions from Distorsion Temporelle / Grand Dispensaire) */
+/**
+ * Vanguard deploy sites for Garnison d'Avant-Garde:
+ * all standard deployable sites (controlled + Sanctuary) PLUS any enemy-free site
+ * directly adjacent (by road/sea) to one of the player's controlled sites or Sanctuary.
+ */
+export function getVanguardDeployableNodes(state: GameState, playerId: PlayerId): string[] {
+  const base = getDeployableNodes(state, playerId);
+  const set = new Set<string>(base);
+  for (const nId of base) {
+    for (const { edge, neighborId } of ADJACENCY_BY_NODE[nId] ?? []) {
+      if (edge.terrain === 'air') continue;
+      const hasEnemy = state.units.some(
+        (u) => u.nodeId === neighborId && u.owner !== playerId,
+      );
+      if (!hasEnemy) {
+        set.add(neighborId);
+      }
+    }
+  }
+  return Array.from(set);
+}
+
+/** Max actions allowed for the active player this turn (3 base + V3 bonus actions from Distorsion Temporelle / Grand Dispensaire / etc.) */
 export function getMaxActionsThisTurn(state: GameState): number {
   return 3 + (state.bonusActionsThisTurn ?? 0);
 }
 
-/** Effective Gold cost of placing an Influence cube (2 Gold standard, reduced to 1 Gold by V3 Charte d'Occupation) */
+/** Effective Gold cost of placing an Influence cube (2 Gold standard, reduced to 0 Gold by Charte d'Occupation) */
 export function getEffectiveInfluenceCost(state: GameState, playerId: PlayerId): number {
   const player = state.players[playerId];
   if (!player) return INFLUENCE_COST_GOLD;
   const hasCharter = player.activeEffects.some((e) => e.defId === 'charte_d_occupation');
-  return hasCharter ? Math.max(1, INFLUENCE_COST_GOLD - 1) : INFLUENCE_COST_GOLD;
+  return hasCharter ? 0 : INFLUENCE_COST_GOLD;
 }
 
 /**
@@ -543,6 +569,10 @@ export function canBuyCard(
   return player.gold >= effCost.gold && player.lumineths >= effCost.lumineth;
 }
 
+export function isFreeActionCard(defId: string): boolean {
+  return defId === 'registre_de_la_guilde';
+}
+
 export function canPlayCard(
   state: GameState,
   playerId: PlayerId,
@@ -550,11 +580,15 @@ export function canPlayCard(
 ): boolean {
   if (state.phase !== 'actions' || state.pendingPrompt) return false;
   if (state.activePlayer !== playerId) return false;
-  if ((state.actionsTakenThisTurn ?? 0) >= getMaxActionsThisTurn(state)) return false;
   const player = state.players[playerId];
-  if (!player || player.actionCubes < 1) return false;
+  if (!player) return false;
   const card = player.hand.find((c) => c.instanceId === cardInstanceId);
-  return Boolean(card && CARD_DEF_BY_ID[card.defId]);
+  if (!card || !CARD_DEF_BY_ID[card.defId]) return false;
+  if (isFreeActionCard(card.defId)) {
+    return true;
+  }
+  if ((state.actionsTakenThisTurn ?? 0) >= getMaxActionsThisTurn(state)) return false;
+  return player.actionCubes >= 1;
 }
 
 /** Action 6 (Livret V2) : Récolter +1 Or pour 1 Action (plafond strict 6 Or) */
@@ -622,7 +656,7 @@ export const AI_DIFFICULTY_META: Record<
   },
   hard: {
     label: 'Difficile',
-    shortDesc: 'Optimisation Dijkstra 4 PM, combats et paliers de Balance',
+    shortDesc: 'Optimisation Dijkstra (2/3 PM), combats et paliers de Balance',
   },
 };
 
@@ -1107,6 +1141,7 @@ function consumeCardFromHand(
           name: def.name,
           deck: def.deck,
           description: def.shortEffect,
+          charges: def.defId === 'charte_d_occupation' ? 2 : undefined,
         },
       ]
     : player.activeEffects;
@@ -1219,22 +1254,7 @@ function resolveUnitArrival(
   if (!preview) return state;
 
   let nextState = state;
-  // Consume Arsenal de Valdris if attacker used it
-  const atkPlayer = nextState.players[owner];
-  const arsenalIdx = atkPlayer.activeEffects.findIndex(
-    (e) => e.defId === 'arsenal_de_valdris',
-  );
-  if (arsenalIdx >= 0) {
-    const nextEff = [...atkPlayer.activeEffects];
-    nextEff.splice(arsenalIdx, 1);
-    nextState = {
-      ...nextState,
-      players: {
-        ...nextState.players,
-        [owner]: { ...atkPlayer, activeEffects: nextEff },
-      },
-    };
-  }
+  // Arsenal de Valdris lasts for ALL attacks this turn (cleaned up at END_TURN)
 
   /**
    * Reduces a surviving side's engaged units down to `targetRemainingForce` (>= 1):
@@ -1298,7 +1318,7 @@ function resolveUnitArrival(
   /** In ALL combat outcomes, BOTH attacker and defender immediately take 1 Wound (unless Trêve Fragile or Technologie de Forgeron applies) */
   const applyCombatWoundsToBoth = (
     s: GameState,
-    outcome: 'attacker_wins' | 'tie' | 'defender_wins',
+    _outcome: 'attacker_wins' | 'tie' | 'defender_wins',
   ): GameState => {
     if (s.fragileTruceThisTurn) {
       const nextPlayers = { ...s.players };
@@ -1324,12 +1344,10 @@ function resolveUnitArrival(
       };
     }
 
-    const defenderCanUseForgeron = outcome === 'attacker_wins' || outcome === 'tie';
-    const attackerCanUseForgeron = outcome === 'defender_wins' || outcome === 'tie';
-
-    let next = applyWound(s, enemyId, targetNodeId, false, defenderCanUseForgeron);
+    // Upgraded Technologie de Forgeron blocks the next combat wound regardless of outcome
+    let next = applyWound(s, enemyId, targetNodeId, false, true);
     const firstPrompt = next.pendingPrompt;
-    next = applyWound(next, owner, targetNodeId, Boolean(firstPrompt), attackerCanUseForgeron);
+    next = applyWound(next, owner, targetNodeId, Boolean(firstPrompt), true);
     if (firstPrompt && !next.pendingPrompt) {
       next = { ...next, pendingPrompt: firstPrompt };
     }
@@ -1347,19 +1365,43 @@ function resolveUnitArrival(
 
   // ==================== OUTCOME 1: ATTACKER WINS (atk > def) ====================
   if (preview.outcome === 'attacker_wins') {
+    const evasionDest = preview.defenderAirRetreatNodeId ?? null;
+    const evasionMsg = evasionDest
+      ? `Kra’el ailé esquive en vol vers ${NODE_BY_ID[evasionDest]?.name}`
+      : 'défense éliminée';
+
     nextState = {
       ...nextState,
       log: addLog(
         nextState,
         owner,
         'combat',
-        `Combat à ${nodeName}${supportNote} : ${nextState.players[owner].name} (${preview.attackerStrength}) bat ${nextState.players[enemyId].name} (${preview.defenderStrength}) — défense éliminée, attaquant conserve ${preview.attackerRemaining} (ancrage requis au tour suivant) · +1 Blessure chacun.`,
+        `Combat à ${nodeName}${supportNote} : ${nextState.players[owner].name} (${preview.attackerStrength}) bat ${nextState.players[enemyId].name} (${preview.defenderStrength}) — ${evasionMsg}, attaquant conserve ${preview.attackerRemaining} (ancrage requis au tour suivant) · +1 Blessure chacun.`,
       ),
     };
 
-    // Defender loses ALL units on the site (return to Reserve)
-    for (const defId of defenderUnitIds) {
-      nextState = removeUnitToReserve(nextState, defId);
+    // Esquive aérienne: a lone defending Winged Kra'el escapes in flight to an adjacent enemy-free site instead of returning to Reserve!
+    if (evasionDest && defenderUnitIds.length === 1) {
+      const escapingId = defenderUnitIds[0];
+      nextState = {
+        ...nextState,
+        units: nextState.units.map((u) =>
+          u.id === escapingId
+            ? { ...u, nodeId: evasionDest, arrivedThisTurn: true }
+            : u,
+        ),
+        log: addLog(
+          nextState,
+          enemyId,
+          'combat',
+          `Esquive aérienne : le Kra’el ailé de ${nextState.players[enemyId].name} s’échappe en vol vers ${NODE_BY_ID[evasionDest]?.name} !`,
+        ),
+      };
+    } else {
+      // Defender loses ALL units on the site (return to Reserve)
+      for (const defId of defenderUnitIds) {
+        nextState = removeUnitToReserve(nextState, defId);
+      }
     }
 
     // Defender's Influence returns to board & Watchtower returns to common pool
@@ -1444,8 +1486,10 @@ function resolveUnitArrival(
     }
 
     // Attacker retreats to an adjacent site belonging to them (preferring approach site if owned), or Reserve
-    const atkRetreatNode = findRetreatNode(nextState, targetNodeId, owner, approachFromNodeId);
     for (const uId of survivingAtkIds) {
+      const uObj = nextState.units.find((u) => u.id === uId);
+      const canAir = Boolean(uObj && (uObj.type === 'winged' || uObj.canUseAirAndTerrain));
+      const atkRetreatNode = findRetreatNode(nextState, targetNodeId, owner, approachFromNodeId, canAir);
       if (atkRetreatNode) {
         nextState = {
           ...nextState,
@@ -1467,8 +1511,10 @@ function resolveUnitArrival(
     }
 
     // Defender ALSO retreats to an adjacent site belonging to them, or Reserve
-    const defRetreatNode = findRetreatNode(nextState, targetNodeId, enemyId);
     for (const uId of survivingDefIds) {
+      const uObj = nextState.units.find((u) => u.id === uId);
+      const canAir = Boolean(uObj && (uObj.type === 'winged' || uObj.canUseAirAndTerrain));
+      const defRetreatNode = findRetreatNode(nextState, targetNodeId, enemyId, undefined, canAir);
       if (defRetreatNode) {
         nextState = {
           ...nextState,
@@ -1852,7 +1898,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
           state,
           player.id,
           'move',
-          `${player.name} déplace ${moveDesc} de ${NODE_BY_ID[fromNodeId]?.name} vers ${NODE_BY_ID[action.targetNodeId]?.name} (${dest.cost} PM${boosted ? ' · Boost +2 PM : -1 Lumineth' : ''}).`,
+          `${player.name} déplace ${moveDesc} de ${NODE_BY_ID[fromNodeId]?.name} vers ${NODE_BY_ID[action.targetNodeId]?.name} (${dest.cost} PM${boosted ? ` · Boost +${BOOST_MOVE_BONUS_PM} PM : -1 Lumineth` : ''}).`,
         ),
       };
 
@@ -1889,8 +1935,13 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
       if (usedCharter) {
         const idx = nextEffects.findIndex((e) => e.defId === 'charte_d_occupation');
         if (idx >= 0) {
+          const curCharges = nextEffects[idx].charges ?? 1;
           nextEffects = [...nextEffects];
-          nextEffects.splice(idx, 1);
+          if (curCharges > 1) {
+            nextEffects[idx] = { ...nextEffects[idx], charges: curCharges - 1 };
+          } else {
+            nextEffects.splice(idx, 1);
+          }
         }
       }
 
@@ -2231,7 +2282,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
         switch (def.defId) {
           case 'puits_d_essence': {
             const westBonus = hasWestControl(nextState, player.id);
-            const res = addResources(nextState.players[player.id], 0, westBonus ? 2 : 1);
+            const res = addResources(nextState.players[player.id], 0, westBonus ? 3 : 2);
             nextState = {
               ...nextState,
               players: { ...nextState.players, [player.id]: res.player },
@@ -2249,16 +2300,16 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
             const p = nextState.players[player.id];
             nextState = {
               ...nextState,
-              bonusActionsThisTurn: (nextState.bonusActionsThisTurn ?? 0) + 1,
+              bonusActionsThisTurn: (nextState.bonusActionsThisTurn ?? 0) + 2,
               players: {
                 ...nextState.players,
-                [player.id]: { ...p, actionCubes: Math.min(3, p.actionCubes + 1) },
+                [player.id]: { ...p, actionCubes: p.actionCubes + 2 },
               },
               log: addLog(
                 nextState,
                 player.id,
                 'card',
-                `${player.name} joue Distorsion Temporelle : +1 Action (cube Sablier) supplémentaire pour ce tour !`,
+                `${player.name} joue Distorsion Temporelle : +2 cubes d’Action (+1 Action nette ce tour) !`,
               ),
             };
             break;
@@ -2266,7 +2317,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
 
           case 'route_commerciale': {
             const hasPair = hasConnectedCities(nextState, player.id);
-            const res = addResources(nextState.players[player.id], hasPair ? 3 : 2, 0);
+            const res = addResources(nextState.players[player.id], hasPair ? 4 : 3, 0);
             nextState = {
               ...nextState,
               players: { ...nextState.players, [player.id]: res.player },
@@ -2291,14 +2342,14 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
                 [player.id]: {
                   ...p,
                   wounds: Math.max(0, p.wounds - 1),
-                  actionCubes: Math.min(3, p.actionCubes + 1),
+                  actionCubes: p.actionCubes + 1,
                 },
               },
               log: addLog(
                 nextState,
                 player.id,
                 'card',
-                `${player.name} joue Grand Dispensaire : ${healed ? '-1 Blessure et ' : ''}1 cube d’Action épuisé redressé !`,
+                `${player.name} joue Grand Dispensaire : ${healed ? '-1 Blessure et ' : ''}1 cube d’Action redressé (0 PA net) !`,
               ),
             };
             break;
@@ -2306,7 +2357,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
 
           case 'convoi_blinde': {
             const desertBonus = hasDesertControl(nextState, player.id);
-            const res = addResources(nextState.players[player.id], desertBonus ? 3 : 2, 1);
+            const res = addResources(nextState.players[player.id], desertBonus ? 4 : 3, 1);
             nextState = {
               ...nextState,
               players: {
@@ -2330,22 +2381,30 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
                 nextState,
                 player.id,
                 'card',
-                `${player.name} promulgue Charte d’Occupation : la prochaine pose d’Influence coûtera 1 Or au lieu de 2 Or.`,
+                `${player.name} promulgue Charte d’Occupation (2 charges) : les 2 prochaines poses d’Influence coûteront 0 Or !`,
               ),
             };
             break;
 
           case 'ligne_de_ravitaillement': {
             const connected = hasEnemyFreeSupplyLine(nextState, player.id);
-            const res = addResources(nextState.players[player.id], connected ? 2 : 1, 0);
+            const res = addResources(nextState.players[player.id], connected ? 3 : 2, 0);
+            const repairedCount = nextState.units.filter(
+              (u) => u.owner === player.id && (u.attritionLoss ?? 0) > 0,
+            ).length;
             nextState = {
               ...nextState,
+              units: nextState.units.map((u) =>
+                u.owner === player.id && (u.attritionLoss ?? 0) > 0
+                  ? { ...u, attritionLoss: 0 }
+                  : u,
+              ),
               players: { ...nextState.players, [player.id]: res.player },
               log: addLog(
                 nextState,
                 player.id,
                 'card',
-                `${player.name} joue Ligne de Ravitaillement : +${res.goldAdded} Or${connected ? ' (chemin dégagé entre 2 sites)' : ''}.`,
+                `${player.name} joue Ligne de Ravitaillement : +${res.goldAdded} Or${connected ? ' (réseau dégagé)' : ''}${repairedCount > 0 ? ` · ${repairedCount} unité(s) restaurée(s)` : ''}.`,
               ),
             };
             break;
@@ -2362,7 +2421,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
                 nextState,
                 player.id,
                 'card',
-                `${player.name} active Technologie de Forgeron : aucune Blessure lors de la prochaine défaite ou égalité jusqu’au prochain tour.`,
+                `${player.name} active Technologie de Forgeron : +1 Défense (max 3) jusqu’au prochain tour et 0 Blessure au prochain combat.`,
               ),
             };
             break;
@@ -2374,13 +2433,13 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
                 nextState,
                 player.id,
                 'card',
-                `${player.name} active Arsenal de Valdris : +1 Force d’attaque lors de la prochaine attaque ce tour (plafond 3).`,
+                `${player.name} active Arsenal de Valdris : toutes vos attaques ce tour gagnent +1 Force (max 3) et ignorent les Tours de guet.`,
               ),
             };
             break;
 
           case 'stabilisation': {
-            const res = addResources(nextState.players[player.id], 1, 0);
+            const res = addResources(nextState.players[player.id], 2, 0);
             nextState = {
               ...nextState,
               players: { ...nextState.players, [player.id]: res.player },
@@ -2396,7 +2455,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
 
           case 'pillage_des_epaves': {
             const coastal = hasCoastalPresence(nextState, player.id);
-            const res = addResources(nextState.players[player.id], coastal ? 3 : 2, 0);
+            const res = addResources(nextState.players[player.id], coastal ? 4 : 3, 0);
             nextState = {
               ...nextState,
               players: { ...nextState.players, [player.id]: res.player },
@@ -2412,7 +2471,11 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
 
           case 'emissaire_d_aerenthia': {
             const atZero = nextState.balance === 0;
-            const res = addResources(nextState.players[player.id], atZero ? 2 : 1, 1);
+            const res = addResources(
+              nextState.players[player.id],
+              atZero ? 3 : 2,
+              atZero ? 2 : 1,
+            );
             nextState = {
               ...nextState,
               players: { ...nextState.players, [player.id]: res.player },
@@ -2420,7 +2483,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
                 nextState,
                 player.id,
                 'card',
-                `${player.name} joue Émissaire d’Aerenthia${atZero ? ' en Équilibre (0)' : ''} : +${res.goldAdded} Or et +${res.lumAdded} Lumineth.`,
+                `${player.name} joue Émissaire d’Aerenthia${atZero ? ' en Équilibre (0)' : ''} : +${res.goldAdded} Or et +${res.lumAdded} Lumineth${res.lumAdded > 1 ? 's' : ''}.`,
               ),
             };
             break;
@@ -2431,10 +2494,12 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
             nextState = {
               ...nextState,
               fragileTruceThisTurn: true,
+              bonusActionsThisTurn: (nextState.bonusActionsThisTurn ?? 0) + 1,
               players: {
                 ...nextState.players,
                 [player.id]: {
                   ...p,
+                  actionCubes: p.actionCubes + 1,
                   activeEffects: [
                     ...p.activeEffects.filter((e) => e.defId !== 'treve_fragile'),
                     {
@@ -2451,7 +2516,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
                 nextState,
                 player.id,
                 'card',
-                `${player.name} décrète une Trêve Fragile : le prochain combat ce tour n’infligera aucune Blessure.`,
+                `${player.name} décrète une Trêve Fragile : 0 Blessure au prochain combat ce tour et 1 Action redressée (0 PA net).`,
               ),
             };
             break;
@@ -2460,46 +2525,38 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
           case 'mediation_des_anciens': {
             const p = nextState.players[player.id];
             const healed = p.wounds > 0;
+            const res = addResources({ ...p, wounds: Math.max(0, p.wounds - 1) }, 1, 0);
             nextState = {
               ...nextState,
               players: {
                 ...nextState.players,
-                [player.id]: { ...p, wounds: Math.max(0, p.wounds - 1) },
+                [player.id]: res.player,
               },
               log: addLog(
                 nextState,
                 player.id,
                 'card',
-                `${player.name} joue Médiation des Anciens : ${healed ? '-1 Blessure et ' : ''}la Balance se rapproche de 0.`,
+                `${player.name} joue Médiation des Anciens : ${healed ? '-1 Blessure, ' : ''}+${res.goldAdded} Or et la Balance se rapproche de 0.`,
               ),
             };
             break;
           }
 
           case 'cycle_de_kaelimnor': {
-            if (nextState.balance === 0) {
-              const res = addResources(nextState.players[player.id], 2, 0);
-              nextState = {
-                ...nextState,
-                players: { ...nextState.players, [player.id]: res.player },
-                log: addLog(
-                  nextState,
-                  player.id,
-                  'card',
-                  `${player.name} invoque Cycle de Kaelimnor en Équilibre (0) : +${res.goldAdded} Or !`,
-                ),
-              };
-            } else {
-              nextState = {
-                ...nextState,
-                log: addLog(
-                  nextState,
-                  player.id,
-                  'card',
-                  `${player.name} invoque Cycle de Kaelimnor : inversion de la Balance !`,
-                ),
-              };
-            }
+            const bonusGold = nextState.balance === 0 ? 3 : 1;
+            const res = addResources(nextState.players[player.id], bonusGold, 0);
+            nextState = {
+              ...nextState,
+              players: { ...nextState.players, [player.id]: res.player },
+              log: addLog(
+                nextState,
+                player.id,
+                'card',
+                nextState.balance === 0
+                  ? `${player.name} invoque Cycle de Kaelimnor en Équilibre (0) : +${res.goldAdded} Or !`
+                  : `${player.name} invoque Cycle de Kaelimnor : inversion de la Balance et +${res.goldAdded} Or !`,
+              ),
+            };
             break;
           }
         }
@@ -2688,7 +2745,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
               nextState,
               playerId,
               'card',
-              `${player.name} active Éveil des Monolithes sur son Kra’el à ${NODE_BY_ID[targetUnit.nodeId]?.name} : prochain déplacement à 1 PM/segment (ignore le terrain).`,
+              `${player.name} active Éveil des Monolithes sur son Kra’el à ${NODE_BY_ID[targetUnit.nodeId]?.name} : +2 PM et 1 PM/segment au prochain déplacement ce tour.`,
             ),
           };
           return nextState;
@@ -2697,6 +2754,15 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
         case 'saut_d_ancrage': {
           const { unitId, nodeId } = action.payload;
           let nextState = spendCardAndAction(state);
+          const pAfter = nextState.players[playerId];
+          nextState = {
+            ...nextState,
+            bonusActionsThisTurn: (nextState.bonusActionsThisTurn ?? 0) + 1,
+            players: {
+              ...nextState.players,
+              [playerId]: { ...pAfter, actionCubes: pAfter.actionCubes + 1 },
+            },
+          };
           const targetUnit = unitId
             ? nextState.units.find((u) => u.id === unitId && u.owner === playerId)
             : nodeId
@@ -2719,7 +2785,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
                 nextState,
                 playerId,
                 'card',
-                `${player.name} déclenche Saut d’Ancrage à ${NODE_BY_ID[siteId]?.name} : unité immédiatement ancrée (Influence posable ce tour) !`,
+                `${player.name} déclenche Saut d’Ancrage à ${NODE_BY_ID[siteId]?.name} : unité immédiatement ancrée ET 1 Action redressée (0 PA net) !`,
               ),
             };
           } else {
@@ -2729,7 +2795,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
                 nextState,
                 playerId,
                 'card',
-                `${player.name} joue Saut d’Ancrage pour infléchir la Balance.`,
+                `${player.name} joue Saut d’Ancrage pour infléchir la Balance et redresser 1 Action.`,
               ),
             };
           }
@@ -2747,7 +2813,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
           let nextState = spendCardAndAction(state);
           const victim = nextState.players[targetId];
           const stoleFromVictim = victim.lumineths > 0;
-          const res = addResources(nextState.players[playerId], 0, 1);
+          const res = addResources(nextState.players[playerId], 0, 2);
 
           nextState = {
             ...nextState,
@@ -2763,8 +2829,8 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
               playerId,
               'card',
               stoleFromVictim
-                ? `${player.name} lance Siphon de Lumineth et vole 1 Lumineth à ${victim.name} (+${res.lumAdded} Lum.).`
-                : `${player.name} lance Siphon de Lumineth (${victim.name} à 0) et puise +${res.lumAdded} Lumineth dans la réserve commune.`,
+                ? `${player.name} lance Siphon de Lumineth : vole 1 Lumineth à ${victim.name} et puise +1 dans la réserve (+${res.lumAdded} Lum. au total).`
+                : `${player.name} lance Siphon de Lumineth (${victim.name} à 0) et puise +${res.lumAdded} Lumineths dans la réserve commune.`,
             ),
           };
           return nextState;
@@ -2838,16 +2904,26 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
         case 'registre_de_la_guilde': {
           const g2l = Math.max(0, Math.min(2, action.payload.tradeGoldToLum ?? 0));
           const l2g = Math.max(0, Math.min(2, action.payload.tradeLumToGold ?? 0));
-          let nextState = spendCardAndAction(state);
+          // Action gratuite : 0 PA consommé !
+          let nextState = spendCardAndAction(state, false);
           const p = nextState.players[playerId];
           let nextGold = p.gold;
           let nextLum = p.lumineths;
+          let bonusLabel = '';
           if (g2l > 0 && nextGold >= g2l) {
             nextGold -= g2l;
-            nextLum = Math.min(MAX_LUMINETH, nextLum + g2l);
+            nextLum = Math.min(MAX_LUMINETH, nextLum + g2l + 1);
+            bonusLabel = ` (+${g2l + 1} Lum. dont +1 bonus)`;
           } else if (l2g > 0 && nextLum >= l2g) {
             nextLum -= l2g;
-            nextGold = Math.min(MAX_GOLD, nextGold + l2g);
+            nextGold = Math.min(MAX_GOLD, nextGold + l2g + 1);
+            bonusLabel = ` (+${l2g + 1} Or dont +1 bonus)`;
+          } else if (action.payload.mode === 'bonus_lum') {
+            nextLum = Math.min(MAX_LUMINETH, nextLum + 1);
+            bonusLabel = ' (+1 Lum. bonus)';
+          } else {
+            nextGold = Math.min(MAX_GOLD, nextGold + 1);
+            bonusLabel = ' (+1 Or bonus)';
           }
           nextState = {
             ...nextState,
@@ -2859,7 +2935,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
               nextState,
               playerId,
               'card',
-              `${player.name} utilise Registre de la Guilde (Or: ${nextGold}/${MAX_GOLD}, Lumineths: ${nextLum}/${MAX_LUMINETH}).`,
+              `${player.name} utilise Registre de la Guilde (0 PA)${bonusLabel} — Or: ${nextGold}/${MAX_GOLD}, Lumineths: ${nextLum}/${MAX_LUMINETH}.`,
             ),
           };
           return nextState;
@@ -2867,7 +2943,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
 
         case 'garnison_d_avant_garde': {
           const { nodeId, unitType } = action.payload;
-          const allowed = getDeployableNodes(state, playerId);
+          const allowed = getVanguardDeployableNodes(state, playerId);
           if (
             !nodeId ||
             !allowed.includes(nodeId) ||
@@ -2877,6 +2953,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
             return state;
           }
           let nextState = spendCardAndAction(state);
+          // Vanguard deployment: NO mobilization! Immediately ready to move & attack this turn!
           const newUnit: Unit = {
             id: nextUid(`${playerId}_${unitType}`),
             owner: playerId,
@@ -2885,8 +2962,8 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
             bonusStrength: 0,
             canCrossWater: false,
             arrivedThisTurn: true,
-            hasMovedThisTurn: true,
-            recruitedThisTurn: true,
+            hasMovedThisTurn: false,
+            recruitedThisTurn: false,
           };
           nextState = {
             ...nextState,
@@ -2902,7 +2979,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
               nextState,
               playerId,
               'card',
-              `${player.name} déploie Garnison d’Avant-Garde (${unitType === 'winged' ? 'Kra’el ailé' : 'Kra’el non ailé'}) à ${NODE_BY_ID[nodeId]?.name} — en mobilisation ce tour.`,
+              `${player.name} déploie Garnison d’Avant-Garde (${unitType === 'winged' ? 'Kra’el ailé' : 'Kra’el non ailé'}) à ${NODE_BY_ID[nodeId]?.name} — immédiatement opérationnel (sans mobilisation) !`,
             ),
           };
           const hasEnemy = state.units.some((u) => u.nodeId === nodeId && u.owner !== playerId);
@@ -2929,7 +3006,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
               nextState,
               playerId,
               'card',
-              `${player.name} place un Blocage (Sables Mouvants) sur la route ${fromName} ↔ ${toName} jusqu’au prochain tour.`,
+              `${player.name} place un Blocage (Sables Mouvants) sur la route ${fromName} ↔ ${toName} jusqu’au prochain tour (survolable par les Ailés).`,
             ),
           };
           return nextState;
@@ -3004,7 +3081,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
               nextState,
               playerId,
               'card',
-              `${player.name} proclame l’Accord d’Arcadia sur ${NODE_BY_ID[nodeId]?.name} : aucun combat possible jusqu’au prochain tour.`,
+              `${player.name} proclame l’Accord d’Arcadia sur ${NODE_BY_ID[nodeId]?.name} : aucun combat possible jusqu’à votre prochain tour.`,
             ),
           };
           return nextState;
@@ -3016,15 +3093,16 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
               (u) => u.id === action.payload.unitId && u.owner === playerId,
             );
             if (!targetUnit) return state;
-            // Sacrifice any 1 own unit on the map -> return to Reserve, spend card & action, then pick 2 free cards to draw
+            // Sacrifice any 1 own unit on the map -> return to Reserve, spend card & restore 1 Action (0 PA net), then pick 2 free cards
             let nextState = removeUnitToReserve(state, targetUnit.id);
             nextState = {
               ...nextState,
+              bonusActionsThisTurn: (nextState.bonusActionsThisTurn ?? 0) + 1,
               players: {
                 ...nextState.players,
                 [playerId]: {
                   ...nextState.players[playerId],
-                  actionCubes: Math.max(0, nextState.players[playerId].actionCubes - 1),
+                  actionCubes: nextState.players[playerId].actionCubes,
                 },
               },
             };
@@ -3049,7 +3127,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
                 nextState,
                 playerId,
                 'card',
-                `${player.name} sacrifie un Kra’el au Don du Vortex pour piocher 2 cartes gratuites.`,
+                `${player.name} sacrifie un Kra’el au Don du Vortex : 2 cartes gratuites et 1 Action redressée (0 PA net).`,
               ),
             };
             return nextState;
@@ -3437,7 +3515,8 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
     action.type === 'RESOLVE_CARD_CHOICE' &&
     state.pendingPrompt?.type === 'card_choice' &&
     ((state.pendingPrompt.defId === 'pretresse_d_auraclia' && state.pendingPrompt.step === 1) ||
-      (state.pendingPrompt.defId === 'don_du_vortex' && state.pendingPrompt.step === 2));
+      (state.pendingPrompt.defId === 'don_du_vortex' && state.pendingPrompt.step === 2) ||
+      isFreeActionCard(state.pendingPrompt.defId));
 
   if (openedInteractivePrompt || wasNonConsumingCardStep) {
     return nextState;

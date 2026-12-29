@@ -895,7 +895,7 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
                   disabled={!unitCanMove}
                   title={
                     blockReason ??
-                    'Déplacer (4 PM max · 1 déplacement/tour) · Shift+clic : grouper (même cité, max Force 3)'
+                    `Déplacer (${u.type === 'winged' ? '3 PM · Vol & survol' : '2 PM · Force 2'} · 1 déplacement/tour) · Shift+clic : grouper (même cité, max Force 3)`
                   }
                   onClick={(e) => onSelectUnit(u.id, e.shiftKey)}
                   className={`flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0 ${
@@ -1086,6 +1086,7 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
                   <span key={eff.id} className="font-medium" title={eff.description}>
                     {i > 0 ? ' · ' : ''}
                     {eff.name}
+                    {typeof eff.charges === 'number' ? ` (${eff.charges})` : ''}
                   </span>
                 ))}
               </div>
@@ -1113,32 +1114,33 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
                 {player.hand.map((card) => {
                   const def = CARD_DEF_BY_ID[card.defId];
                   if (!def) return null;
-                  const playable = canAct && player.actionCubes >= 1;
+                  const playable =
+                    canAct && (def.defId === 'registre_de_la_guilde' || player.actionCubes >= 1);
 
                   let conditionNote: string | null = null;
                   if (def.defId === 'route_commerciale') {
                     conditionNote = hasConnectedCities(state, player.id)
-                      ? 'Bonus actif : +3 Or'
-                      : 'Base : +2 Or (+3 si reliées)';
+                      ? 'Bonus actif : +4 Or'
+                      : 'Base : +3 Or (+4 si reliées)';
                   } else if (def.defId === 'pillage_des_epaves') {
                     conditionNote = hasCoastalPresence(state, player.id)
-                      ? 'Bonus côtier : +3 Or'
-                      : 'Base : +2 Or (+3 si côtier)';
+                      ? 'Bonus côtier : +4 Or'
+                      : 'Base : +3 Or (+4 si côtier)';
                   } else if (def.defId === 'emissaire_d_aerenthia') {
                     conditionNote =
-                      state.balance === 0 ? 'Équilibre : +2 Or, +1 Lum.' : 'Base : +1 Or, +1 Lum.';
+                      state.balance === 0 ? 'Équilibre : +3 Or, +2 Lum.' : 'Base : +2 Or, +1 Lum.';
                   } else if (def.defId === 'puits_d_essence') {
                     conditionNote = hasWestControl(state, player.id)
-                      ? 'Bonus Ouest : +2 Lum.'
-                      : 'Base : +1 Lum. (+2 Ouest)';
+                      ? 'Bonus Ouest : +3 Lum.'
+                      : 'Base : +2 Lum. (+3 Ouest)';
                   } else if (def.defId === 'convoi_blinde') {
                     conditionNote = hasDesertControl(state, player.id)
-                      ? 'Bonus Désert : +3 Or, +1 Lum.'
-                      : 'Base : +2 Or, +1 Lum.';
+                      ? 'Bonus Désert : +4 Or, +1 Lum.'
+                      : 'Base : +3 Or, +1 Lum.';
                   } else if (def.defId === 'ligne_de_ravitaillement') {
                     conditionNote = hasEnemyFreeSupplyLine(state, player.id)
-                      ? 'Chemin dégagé : +2 Or'
-                      : 'Base : +1 Or';
+                      ? 'Réseau dégagé : +3 Or + soin'
+                      : 'Base : +2 Or + soin';
                   }
 
                   return (

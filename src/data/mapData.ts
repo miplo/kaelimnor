@@ -3,23 +3,28 @@ import { BalanceValue, MapEdge, MapNode, TerrainType } from '../types/game';
 export const MAP_WIDTH = 1400;
 export const MAP_HEIGHT = 1008;
 
+const ASSET_BASE =
+  typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL
+    ? import.meta.env.BASE_URL
+    : '/';
+
 export const OFFICIAL_ASSETS = {
-  mapImage: '/assets/web/map-kaelimnor.webp',
-  balanceTrack: '/assets/web/balance-track.webp',
-  balanceAxisHud: '/assets/web/balance-axis-hud.webp',
-  commandBoard: '/assets/web/command-board.webp',
-  commandBoardHud: '/assets/web/command-board-hud.webp',
-  deckArcanie: '/assets/web/deck-arcanie.webp',
-  deckParmiologie: '/assets/web/deck-parmiologie.webp',
-  deckEquilibre: '/assets/web/deck-equilibre.webp',
-  cardDonDuVortex: '/assets/web/card-don-du-vortex.webp',
-  aidBalance: '/assets/web/aid-balance.webp',
-  aidMovement: '/assets/web/aid-movement.webp',
-  aidPlayer: '/assets/web/aid-player.webp',
-  actionPoserInfluence: '/assets/web/action-poser-influence.webp',
-  actionRecruterKrael: '/assets/web/action-recruter-krael.webp',
-  actionRecolterOr: '/assets/web/action-recolter-or.webp',
-  actionRecolterLumineth: '/assets/web/action-recolter-lumineth.webp',
+  mapImage: `${ASSET_BASE}assets/web/map-kaelimnor.webp`,
+  balanceTrack: `${ASSET_BASE}assets/web/balance-track.webp`,
+  balanceAxisHud: `${ASSET_BASE}assets/web/balance-axis-hud.webp`,
+  commandBoard: `${ASSET_BASE}assets/web/command-board.webp`,
+  commandBoardHud: `${ASSET_BASE}assets/web/command-board-hud.webp`,
+  deckArcanie: `${ASSET_BASE}assets/web/deck-arcanie.webp`,
+  deckParmiologie: `${ASSET_BASE}assets/web/deck-parmiologie.webp`,
+  deckEquilibre: `${ASSET_BASE}assets/web/deck-equilibre.webp`,
+  cardDonDuVortex: `${ASSET_BASE}assets/web/card-don-du-vortex.webp`,
+  aidBalance: `${ASSET_BASE}assets/web/aid-balance.webp`,
+  aidMovement: `${ASSET_BASE}assets/web/aid-movement.webp`,
+  aidPlayer: `${ASSET_BASE}assets/web/aid-player.webp`,
+  actionPoserInfluence: `${ASSET_BASE}assets/web/action-poser-influence.webp`,
+  actionRecruterKrael: `${ASSET_BASE}assets/web/action-recruter-krael.webp`,
+  actionRecolterOr: `${ASSET_BASE}assets/web/action-recolter-or.webp`,
+  actionRecolterLumineth: `${ASSET_BASE}assets/web/action-recolter-lumineth.webp`,
 } as const;
 
 export const TERRAIN_META: Record<
@@ -57,10 +62,10 @@ export const TERRAIN_META: Record<
   sea: {
     label: 'Voie maritime',
     baseCost: 4,
-    wingedCost: 3,
+    wingedCost: 2,
     color: '#3b82f6',
     dashArray: '10 6',
-    description: '4 PM (Ailé : 3 PM, Mutation Eau : 2 PM)',
+    description: '4 PM (Ailé : 2 PM)',
   },
   air: {
     label: 'Voie aérienne',
@@ -68,7 +73,7 @@ export const TERRAIN_META: Record<
     wingedCost: 2,
     color: '#38bdf8',
     dashArray: '4 6',
-    description: 'Réservée aux Kra’els ailés (2 PM)',
+    description: 'Réservée aux Kra’els ailés (2 PM · Océan Sombre & Îles)',
   },
 };
 
@@ -87,7 +92,7 @@ export const BALANCE_EFFECTS: Record<BalanceValue, BalanceEffectInfo> = {
     faction: 'arcanie',
     shortSummary: 'Ailés +1 PM · Arcanie -1 Lumineth · Tours neutralisées',
     effects: [
-      'Kra’els ailés : +1 PM supplémentaire (5 PM)',
+      'Kra’els ailés : +1 PM supplémentaire (4 PM de base)',
       'Cartes Arcanie : -1 Lumineth à l’achat (min. 0)',
       'Tours de guet neutralisées : +0 en défense au lieu de +1',
     ],
@@ -104,7 +109,7 @@ export const BALANCE_EFFECTS: Record<BalanceValue, BalanceEffectInfo> = {
     title: 'Arcanie légère',
     faction: 'arcanie',
     shortSummary: '+1 PM sur tous les déplacements',
-    effects: ['+1 PM sur les déplacements de toutes les unités (5 PM)'],
+    effects: ['+1 PM sur les déplacements de toutes les unités (Non ailé 3 PM · Ailé 4 PM)'],
   },
   [0]: {
     value: 0,
@@ -508,6 +513,10 @@ export const MAP_EDGES: MapEdge[] = [
   // Îles de la Dent: direct aerial route + long maritime route
   { id: 'e_ile_her_air', from: 'iles_de_la_dent', to: 'heret', terrain: 'air', curveOffset: { dx: -4, dy: -76 } },
   { id: 'e_ile_sda_sea', from: 'iles_de_la_dent', to: 'sadan', terrain: 'sea', curveOffset: { dx: -168, dy: 78 } },
+
+  // Exclusive Dark Ocean aerial crossings (Winged Kra'els & mutated Kra'els only — 2 PM)
+  { id: 'e_grd_aer_air', from: 'gardelys', to: 'aerenthia', terrain: 'air', curveOffset: { dx: 24, dy: 6 } },
+  { id: 'e_kae_arc_air', from: 'kaeloria', to: 'arcadia', terrain: 'air', curveOffset: { dx: 0, dy: -26 } },
 ];
 
 /** Precomputed adjacency list for fast graph lookups */

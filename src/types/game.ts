@@ -260,6 +260,8 @@ export interface CombatPreview {
   defenderBreakdown: string[];
   watchtowerActive: boolean;
   watchtowerNeutralized: boolean;
+  /** Non-null when a lone defending Winged Kra'el escapes in flight via Esquive aérienne instead of returning to Reserve */
+  defenderAirRetreatNodeId?: string | null;
   outcome: 'attacker_wins' | 'tie' | 'defender_wins';
   outcomeSummary: string;
 }

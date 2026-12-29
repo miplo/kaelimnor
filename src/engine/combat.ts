@@ -26,6 +26,7 @@ export function getStrongestUnitOnNode(
 /**
  * Returns allied units stationed on cities directly adjacent to `targetNodeId`
  * (excluding the moving `attackerUnits` themselves) that can provide coordinated assault support.
+ * Only Winged Kra'els (or mutated ground Kra'els) can provide support across an aerial-only corridor.
  */
 export function getAdjacentSupportingUnits(
   state: GameState,
@@ -33,16 +34,53 @@ export function getAdjacentSupportingUnits(
   movingUnitIds: Set<string>,
   targetNodeId: string,
 ): Unit[] {
-  const adjacentNodeIds = new Set(
-    (ADJACENCY_BY_NODE[targetNodeId] ?? []).map((n) => n.neighborId),
+  const edgesToTarget = ADJACENCY_BY_NODE[targetNodeId] ?? [];
+  const landAdjNodes = new Set(
+    edgesToTarget.filter((n) => n.edge.terrain !== 'air').map((n) => n.neighborId),
   );
-  return state.units.filter(
-    (u) =>
-      u.owner === attackerOwner &&
-      !movingUnitIds.has(u.id) &&
-      !u.recruitedThisTurn &&
-      adjacentNodeIds.has(u.nodeId),
+  const airOnlyAdjNodes = new Set(
+    edgesToTarget
+      .filter((n) => n.edge.terrain === 'air' && !landAdjNodes.has(n.neighborId))
+      .map((n) => n.neighborId),
   );
+  return state.units.filter((u) => {
+    if (u.owner !== attackerOwner || movingUnitIds.has(u.id) || u.recruitedThisTurn) {
+      return false;
+    }
+    if (landAdjNodes.has(u.nodeId)) return true;
+    if (airOnlyAdjNodes.has(u.nodeId)) {
+      return u.type === 'winged' || Boolean(u.canUseAirAndTerrain);
+    }
+    return false;
+  });
+}
+
+/**
+ * Finds an adjacent enemy-free site where a lone defending Winged Kra'el can escape in flight
+ * via Esquive aérienne (prefers friendly-controlled / allied sites, then any enemy-free adjacent site).
+ * Returns `null` if completely surrounded by enemy units.
+ */
+export function findWingedEvasionNode(
+  state: GameState,
+  fromNodeId: string,
+  owner: PlayerId,
+  excludeNodeId?: string,
+): string | null {
+  const neighbors = (ADJACENCY_BY_NODE[fromNodeId] ?? []).map((n) => n.neighborId);
+  const enemyFree = neighbors.filter(
+    (nId) =>
+      nId !== excludeNodeId &&
+      !state.units.some((u) => u.nodeId === nId && u.owner !== owner),
+  );
+  if (enemyFree.length === 0) return null;
+
+  const friendly = enemyFree.find(
+    (nId) =>
+      state.influenceByNode[nId] === owner ||
+      state.units.some((u) => u.owner === owner && u.nodeId === nId) ||
+      state.players[owner]?.startingNodeId === nId,
+  );
+  return friendly ?? enemyFree[0];
 }
 
 /**
@@ -50,13 +88,12 @@ export function getAdjacentSupportingUnits(
  * - Supports single-unit AND grouped attacks (`attackerInput: Unit | Unit[]`), plus
  *   coordinated assault support from allied units stationed on adjacent cities.
  * - Effective Force in attack and defense is strictly capped at 3 per city (`Math.min(3, rawForce)`).
- * - Watchtower grants +1 in defense (included in the cap of 3), neutralized (+0) if Balance == -3.
- * - In ALL combat outcomes, BOTH attacker and defender immediately suffer 1 Wound.
- * - Attacker wins (`atk > def`): defender loses all units on site (+ Influence & Watchtower removed);
- *   attacker conquers site conserving `atk - def` (with mandatory anchoring next turn).
- * - Defender wins (`atk < def`): attacker loses engaged unit(s); defender keeps site with `def - atk`.
- * - Tie `2 vs 2` or `3 vs 3`: each side loses 1 unit/force AND both retreat to an adjacent friendly site (or Reserve).
- * - Tie `1 vs 1`: no unit/force loss (each keeps 1), AND both retreat to an adjacent friendly site (or Reserve).
+ * - Watchtower grants +1 in defense (included in the cap of 3), neutralized (+0) if Balance == -3
+ *   or ignored by attacker's Arsenal de Valdris.
+ * - Technologie de Forgeron grants +1 defense (capped at 3) until next turn & blocks next combat wound.
+ * - Esquive aérienne: if a lone Winged Kra'el loses in defense and has an enemy-free adjacent site,
+ *   it escapes in flight instead of being eliminated to Reserve (site & Influence are still lost).
+ * - In ALL combat outcomes, BOTH attacker and defender immediately suffer 1 Wound (unless shielded).
  */
 export function calculateCombatPreview(
   state: GameState,
@@ -131,7 +168,7 @@ export function calculateCombatPreview(
   );
   if (hasArsenal) {
     rawAtk += 1;
-    atkBreakdown.push('Arsenal de Valdris (+1)');
+    atkBreakdown.push('Arsenal de Valdris (+1 · ignore Tours)');
   }
 
   const atk = Math.min(MAX_COMBAT_STRENGTH, rawAtk);
@@ -172,6 +209,10 @@ export function calculateCombatPreview(
     rawDef += 1;
     defBreakdown.push('Balance +3 Parmiologie extrême (+1)');
   }
+  if (hasForgeronCombatShield(state, defenderId)) {
+    rawDef += 1;
+    defBreakdown.push('Technologie de Forgeron (+1 déf.)');
+  }
   const monolithBuff = state.monolithEmpoweredNodes[targetNodeId];
   if (monolithBuff && monolithBuff.owner === defenderId) {
     rawDef += 1;
@@ -179,14 +220,18 @@ export function calculateCombatPreview(
   }
 
   const hasWatchtower = state.watchtowersByNode[targetNodeId] === defenderId;
-  const watchtowerNeutralized = hasWatchtower && state.balance === -3;
-  const watchtowerActive = hasWatchtower && state.balance !== -3;
+  const watchtowerNeutralized = hasWatchtower && (state.balance === -3 || hasArsenal);
+  const watchtowerActive = hasWatchtower && !watchtowerNeutralized;
 
   if (watchtowerActive) {
     rawDef += 1;
     defBreakdown.push('Tour de guet (+1, inclus dans max 3)');
   } else if (watchtowerNeutralized) {
-    defBreakdown.push('Tour de guet neutralisée par Balance -3 (+0)');
+    defBreakdown.push(
+      hasArsenal
+        ? 'Tour de guet ignorée par Arsenal de Valdris (+0)'
+        : 'Tour de guet neutralisée par Balance -3 (+0)',
+    );
   }
 
   const def = Math.min(MAX_COMBAT_STRENGTH, rawDef);
@@ -199,6 +244,7 @@ export function calculateCombatPreview(
 
   let attackerRemaining = 0;
   let defenderRemaining = 0;
+  let defenderAirRetreatNodeId: string | null = null;
   let outcomeSummary = '';
 
   const woundTag = state.fragileTruceThisTurn
@@ -208,7 +254,14 @@ export function calculateCombatPreview(
   if (outcome === 'attacker_wins') {
     attackerRemaining = atk - def;
     defenderRemaining = 0;
-    outcomeSummary = `Conquête (Att. conserve ${attackerRemaining} · Déf. éliminé) · ${woundTag}`;
+    const isLoneDefendingWinged =
+      defenderUnitsOnSite.length === 1 && defenderUnitsOnSite[0].type === 'winged';
+    if (isLoneDefendingWinged) {
+      defenderAirRetreatNodeId = findWingedEvasionNode(state, targetNodeId, defenderId);
+    }
+    outcomeSummary = defenderAirRetreatNodeId
+      ? `Conquête (Att. conserve ${attackerRemaining} · Ailé esquive vers ${NODE_BY_ID[defenderAirRetreatNodeId]?.name}) · ${woundTag}`
+      : `Conquête (Att. conserve ${attackerRemaining} · Déf. éliminé) · ${woundTag}`;
   } else if (outcome === 'defender_wins') {
     attackerRemaining = 0;
     defenderRemaining = def - atk;
@@ -239,6 +292,7 @@ export function calculateCombatPreview(
     defenderBreakdown: defBreakdown,
     watchtowerActive,
     watchtowerNeutralized,
+    defenderAirRetreatNodeId,
     outcome,
     outcomeSummary,
   };
@@ -247,6 +301,7 @@ export function calculateCombatPreview(
 /**
  * Finds a valid adjacent retreat site belonging to `owner` (no enemy units present,
  * AND controlled by `owner`'s Influence, occupied by `owner`'s unit, or `owner`'s starting citadel).
+ * Ground units only retreat along non-air corridors; Winged units may use aerial corridors too.
  * Returns `null` if no valid adjacent friendly site exists (unit returns to Reserve).
  */
 export function findRetreatNode(
@@ -254,8 +309,11 @@ export function findRetreatNode(
   fromNodeId: string,
   owner: PlayerId,
   preferredNodeId?: string,
+  allowAirEdges = false,
 ): string | null {
-  const neighbors = (ADJACENCY_BY_NODE[fromNodeId] ?? []).map((n) => n.neighborId);
+  const neighbors = (ADJACENCY_BY_NODE[fromNodeId] ?? [])
+    .filter((n) => allowAirEdges || n.edge.terrain !== 'air')
+    .map((n) => n.neighborId);
 
   const isOwnedRetreatSite = (nodeId: string): boolean => {
     const hasEnemy = state.units.some((u) => u.nodeId === nodeId && u.owner !== owner);
@@ -279,7 +337,7 @@ export function findRetreatNode(
   return null;
 }
 
-/** Checks if player has V3 Technologie de Forgeron active (negates next combat defeat or tie wound) */
+/** Checks if player has V3 Technologie de Forgeron active (+1 Defense cap 3 & negates next combat wound until player's next turn) */
 export function hasForgeronCombatShield(state: GameState, playerId: PlayerId): boolean {
   return Boolean(state.forgeronShieldByPlayer?.[playerId]);
 }

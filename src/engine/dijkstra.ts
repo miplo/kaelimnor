@@ -1,10 +1,16 @@
 import { ADJACENCY_BY_NODE, NODE_BY_ID, TERRAIN_META } from '../data/mapData';
 import { DijkstraNodeResult, GameState, MapEdge, Unit } from '../types/game';
 
-/** Base Movement Points (PM) per Move action before Balance modifiers */
-export const BASE_MOVE_POINTS = 4;
-/** Extra PM granted when boosting a Move action with 1 Lumineth (4 PM -> 6 PM base) */
-export const BOOST_MOVE_BONUS_PM = 2;
+/** Base Movement Points (PM) for Ground (unwinged) Kra'els before Balance/Boost modifiers */
+export const BASE_GROUND_MOVE_POINTS = 2;
+/** Base Movement Points (PM) for Winged Kra'els before Balance/Boost modifiers */
+export const BASE_WINGED_MOVE_POINTS = 3;
+/** Default label reference (Ground base PM) kept for legacy imports */
+export const BASE_MOVE_POINTS = BASE_GROUND_MOVE_POINTS;
+/** Extra PM granted when boosting a Move action with 1 Lumineth (Ground 2 -> 3 PM, Winged 3 -> 4 PM) */
+export const BOOST_MOVE_BONUS_PM = 1;
+/** Extra PM granted by V3 Éveil des Monolithes on the unit's next move this turn */
+export const MONOLITH_MOVE_BONUS_PM = 2;
 
 /** Returns total Movement Points (PM) available for a single Move action for a unit under the current Balance */
 export function getUnitMovementBudget(
@@ -12,7 +18,12 @@ export function getUnitMovementBudget(
   unit: Unit,
   boosted = false,
 ): number {
-  let pm = BASE_MOVE_POINTS + (boosted ? BOOST_MOVE_BONUS_PM : 0);
+  let pm =
+    (unit.type === 'winged' ? BASE_WINGED_MOVE_POINTS : BASE_GROUND_MOVE_POINTS) +
+    (boosted ? BOOST_MOVE_BONUS_PM : 0);
+  if (unit.monolithFlatMoveThisTurn) {
+    pm += MONOLITH_MOVE_BONUS_PM;
+  }
   if (state.balance === -1) {
     // Arcanie légère: +1 PM sur les déplacements de toutes les unités
     pm += 1;
@@ -32,20 +43,25 @@ export function getEdgeMovementCost(
 ): number | null {
   const player = state.players[unit.owner];
 
-  // V3 Sables Mouvants: road segment blockage token makes the segment strictly impassable until caster's next turn
-  if (state.blockedEdges?.[edge.id]) {
+  // V3 Sables Mouvants: blocks ground routes until caster's next turn — Winged Kra'els fly right over road blockages!
+  if (state.blockedEdges?.[edge.id] && unit.type !== 'winged') {
     return null;
   }
 
-  // Legacy Quicksand node compatibility check
+  // Legacy Quicksand node compatibility check (Winged Kra'els also fly over ground quicksand)
   const quicksand = state.quicksandNodes[targetNodeId];
-  if (quicksand && quicksand.caster !== unit.owner && !player.hasArmoredConvoyThisTurn) {
+  if (
+    quicksand &&
+    quicksand.caster !== unit.owner &&
+    unit.type !== 'winged' &&
+    !player.hasArmoredConvoyThisTurn
+  ) {
     return null;
   }
 
   const canUseAir = unit.type === 'winged' || Boolean(unit.canUseAirAndTerrain);
 
-  // V3 Éveil des Monolithes: next movement this turn costs 1 PM per segment (ignores terrain)
+  // V3 Éveil des Monolithes: next movement this turn costs 1 PM per segment (ignores terrain & turbulences)
   if (unit.monolithFlatMoveThisTurn) {
     if (edge.terrain === 'air' && !canUseAir) {
       return null;
@@ -155,7 +171,7 @@ export function getGroupMovementBudget(
   units: Unit[],
   boosted = false,
 ): number {
-  if (units.length === 0) return BASE_MOVE_POINTS + (boosted ? BOOST_MOVE_BONUS_PM : 0);
+  if (units.length === 0) return BASE_GROUND_MOVE_POINTS + (boosted ? BOOST_MOVE_BONUS_PM : 0);
   return Math.min(...units.map((u) => getUnitMovementBudget(state, u, boosted)));
 }
 
@@ -178,8 +194,10 @@ export function getGroupEdgeMovementCost(
 
 /**
  * Real Dijkstra shortest-path solver for a single unit or a co-located group of units.
- * A group strictly uses the PM budget and per-segment terrain cost of its slowest unit,
- * stopping path expansion at enemy-occupied sites (entering initiates combat).
+ * A group strictly uses the PM budget and per-segment terrain cost of its slowest unit.
+ * - Ground units stop path expansion at enemy-occupied sites (entering initiates combat).
+ * - Pure Winged Kra'el units/groups can FLY OVER enemy-occupied sites in transit without
+ *   being forced to stop for combat (they only trigger combat if they choose to land there).
  */
 export function computeGroupReachableNodes(
   state: GameState,
@@ -198,6 +216,7 @@ export function computeGroupReachableNodes(
     return {};
   }
 
+  const canFlyOverEnemies = units.every((u) => u.type === 'winged');
   const maxPM = getGroupMovementBudget(state, units, boosted);
   const dist: Record<string, number> = { [startId]: 0 };
   const prev: Record<string, string | null> = { [startId]: null };
@@ -211,8 +230,8 @@ export function computeGroupReachableNodes(
     if (visited.has(current.nodeId)) continue;
     visited.add(current.nodeId);
 
-    // Entering an enemy-occupied site ends movement immediately in combat
-    if (current.nodeId !== startId) {
+    // Entering an enemy-occupied site ends movement for ground units; pure Winged Kra'els can fly over!
+    if (current.nodeId !== startId && !canFlyOverEnemies) {
       const hasEnemies = state.units.some(
         (u) => u.nodeId === current.nodeId && u.owner !== leadUnit.owner,
       );
@@ -231,8 +250,9 @@ export function computeGroupReachableNodes(
       const nextCost = current.cost + stepCost;
       if (nextCost > maxPM) continue;
 
+      // Ground units cannot enter combat-blocked enemy sites at all; Winged units may still fly over them (filtered on landing below)
       const blockReason = getCombatBlockReason(state, leadUnit, neighborId);
-      if (blockReason) {
+      if (blockReason && !canFlyOverEnemies) {
         continue;
       }
 
@@ -247,6 +267,9 @@ export function computeGroupReachableNodes(
   const results: Record<string, DijkstraNodeResult> = {};
   for (const [nodeId, cost] of Object.entries(dist)) {
     if (nodeId === startId) continue;
+
+    // Winged units may fly OVER shrouded/truced enemy sites, but cannot land on them to initiate forbidden combat
+    if (getCombatBlockReason(state, leadUnit, nodeId)) continue;
 
     const path: string[] = [];
     let cur: string | null = nodeId;

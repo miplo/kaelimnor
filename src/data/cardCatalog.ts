@@ -91,11 +91,11 @@ export const CARD_CATALOG: CardDef[] = [
     rarity: 'commune',
     copies: 4,
     costGold: 0,
-    costLumineth: 2,
+    costLumineth: 1,
     balanceShift: -1,
-    shortEffect: 'Ailé : +1 Force (max 3) · Non ailé : -1 PM Forêt/Montagne & voie aérienne.',
+    shortEffect: 'Ailé : +1 Force (max 3) · Non ailé : -1 PM Forêt/Montagne & voies aériennes.',
     fullText:
-      'Un Kra’el ailé gagne +1 Force en combat (dans la limite du plafond 3), OU un Kra’el non ailé ignore les surcoûts Forêt/Montagne (-1 PM, min. 1) et peut emprunter la voie aérienne.',
+      'Un Kra’el ailé gagne +1 Force permanente en combat (plafond 3), OU un Kra’el non ailé réduit de 1 PM les coûts Forêt/Montagne (min. 1) et peut emprunter les voies aériennes.',
   },
   {
     defId: 'puits_d_essence',
@@ -106,9 +106,9 @@ export const CARD_CATALOG: CardDef[] = [
     costGold: 1,
     costLumineth: 0,
     balanceShift: -2,
-    shortEffect: '+1 Lumineth (+1 suppl. si vous contrôlez un site à l’Ouest).',
+    shortEffect: '+2 Lumineths (+1 suppl. si vous contrôlez un site à l’Ouest).',
     fullText:
-      'Gagnez immédiatement +1 Lumineth (plafond 7). Bonus : +1 Lumineth supplémentaire si vous contrôlez un site à l’Ouest de la carte.',
+      'Gagnez immédiatement +2 Lumineths (plafond 7). Bonus : +1 Lumineth supplémentaire (+3 au total) si vous contrôlez un site à l’Ouest de la carte.',
   },
   {
     defId: 'eveil_des_monolithes',
@@ -116,12 +116,12 @@ export const CARD_CATALOG: CardDef[] = [
     deck: 'arcanie',
     rarity: 'peu_commune',
     copies: 3,
-    costGold: 2,
-    costLumineth: 1,
+    costGold: 1,
+    costLumineth: 0,
     balanceShift: -1,
-    shortEffect: '1 unité choisie : chaque segment coûte 1 PM lors de son prochain mouvement ce tour.',
+    shortEffect: '1 unité : +2 PM ET 1 PM/segment lors de son prochain mouvement ce tour.',
     fullText:
-      'Choisissez 1 de vos unités : lors de son prochain déplacement ce tour, chaque segment ne coûte que 1 PM (ignore le terrain).',
+      'Choisissez 1 de vos unités : lors de son prochain déplacement ce tour, elle gagne +2 PM et chaque segment ne coûte que 1 PM (ignore le terrain et les turbulences).',
   },
   {
     defId: 'saut_d_ancrage',
@@ -130,11 +130,11 @@ export const CARD_CATALOG: CardDef[] = [
     rarity: 'peu_commune',
     copies: 3,
     costGold: 0,
-    costLumineth: 2,
+    costLumineth: 1,
     balanceShift: -1,
-    shortEffect: 'Ancre immédiatement une unité arrivée ce tour (Influence posable ce tour).',
+    shortEffect: 'Ancre immédiatement 1 unité arrivée ce tour ET redresse 1 cube d’Action.',
     fullText:
-      'Une unité arrivée sur un site ce tour est immédiatement considérée comme ancrée (permet de poser un cube d’Influence ce tour-ci).',
+      'Une unité arrivée sur un site ce tour est immédiatement ancrée (Influence posable ce tour) ET vous redressez 1 cube d’Action (0 PA net).',
   },
   {
     defId: 'siphon_de_lumineth',
@@ -145,9 +145,9 @@ export const CARD_CATALOG: CardDef[] = [
     costGold: 1,
     costLumineth: 0,
     balanceShift: -1,
-    shortEffect: 'Vole 1 Lumineth à un adversaire (ou +1 depuis la réserve s’il n’en a pas).',
+    shortEffect: 'Vole 1 Lumineth à un adversaire ET gagnez +1 Lumineth suppl. (+2 au total).',
     fullText:
-      'Volez 1 Lumineth à un adversaire de votre choix (ou prenez-en 1 dans la réserve commune s’il n’en a pas).',
+      'Volez 1 Lumineth à un adversaire de votre choix et prenez-en 1 supplémentaire dans la réserve commune (+2 Lumineths au total, ou +2 de la réserve si l’adversaire est à 0).',
   },
   {
     defId: 'distorsion_temporelle',
@@ -155,12 +155,12 @@ export const CARD_CATALOG: CardDef[] = [
     deck: 'arcanie',
     rarity: 'rare',
     copies: 1,
-    costGold: 3,
+    costGold: 2,
     costLumineth: 0,
     balanceShift: -2,
-    shortEffect: 'Gagnez immédiatement +1 Action (cube Sablier) supplémentaire ce tour.',
+    shortEffect: 'Gagnez +2 cubes d’Action ce tour (+1 Action nette après avoir joué la carte).',
     fullText:
-      'Gagnez immédiatement +1 Action (cube Sablier) supplémentaire pour ce tour.',
+      'Gagnez immédiatement +2 cubes d’Action (Sablier) pour ce tour, soit +1 Action nette supplémentaire après avoir joué cette carte.',
   },
   {
     defId: 'vague_d_energie',
@@ -199,9 +199,9 @@ export const CARD_CATALOG: CardDef[] = [
     costGold: 1,
     costLumineth: 0,
     balanceShift: 1,
-    shortEffect: '+2 Or (+1 Or suppl. si vous contrôlez 2 sites directement reliés).',
+    shortEffect: '+3 Or (+1 Or suppl. si vous contrôlez 2 sites directement reliés).',
     fullText:
-      'Gagnez +2 Or (plafond 6). Bonus : +1 Or si vous contrôlez au moins 2 sites directement reliés par une route.',
+      'Gagnez +3 Or (plafond 6). Bonus : +1 Or supplémentaire (+4 au total) si vous contrôlez au moins 2 sites directement reliés par une route.',
   },
   {
     defId: 'registre_de_la_guilde',
@@ -212,9 +212,9 @@ export const CARD_CATALOG: CardDef[] = [
     costGold: 1,
     costLumineth: 0,
     balanceShift: 1,
-    shortEffect: 'Convertissez jusqu’à 2 Or en 2 Lumineths (ou inversement).',
+    shortEffect: '0 PA : convertit jusqu’à 2 Or ↔ 2 Lum. ET gagnez +1 dans la ressource reçue.',
     fullText:
-      'Convertissez jusqu’à 2 Or en 2 Lumineths (ou inversement) avec la réserve commune. Effet immédiat sans consommer d’action supplémentaire.',
+      'Action gratuite (ne consomme pas de PA) : convertissez jusqu’à 2 Or en Lumineths (ou inversement) ET gagnez +1 bonus de la ressource choisie (plafonds respectés).',
   },
   {
     defId: 'grand_dispensaire',
@@ -225,9 +225,9 @@ export const CARD_CATALOG: CardDef[] = [
     costGold: 2,
     costLumineth: 0,
     balanceShift: 1,
-    shortEffect: 'Retirez 1 Blessure ET redressez 1 cube d’Action épuisé.',
+    shortEffect: 'Retirez 1 Blessure ET redressez 1 cube d’Action (0 PA net).',
     fullText:
-      'Retirez 1 cube Blessure de votre jauge ET redressez 1 cube d’Action épuisé.',
+      'Retirez 1 cube Blessure de votre jauge ET redressez 1 cube d’Action épuisé (0 PA net au tour où vous la jouez).',
   },
   {
     defId: 'garnison_d_avant_garde',
@@ -235,12 +235,12 @@ export const CARD_CATALOG: CardDef[] = [
     deck: 'parmiologie',
     rarity: 'peu_commune',
     copies: 3,
-    costGold: 2,
+    costGold: 1,
     costLumineth: 0,
     balanceShift: 1,
-    shortEffect: 'Déployez 1 unité sur n’importe quel site contrôlé ou votre Sanctuaire.',
+    shortEffect: 'Déploie 1 Kra’el gratuit en avant-garde (contrôlé ou adjacent) SANS mobilisation !',
     fullText:
-      'Déployez 1 unité depuis votre Réserve directement sur n’importe quel site que vous contrôlez (ou votre cité Sanctuaire).',
+      'Déployez gratuitement 1 Kra’el (ailé ou non ailé) depuis votre Réserve sur un site contrôlé, votre Sanctuaire, OU un site libre adjacent à vos sites contrôlés — immédiatement opérationnel (sans mobilisation, peut bouger et attaquer dès ce tour !).',
   },
   {
     defId: 'convoi_blinde',
@@ -248,12 +248,12 @@ export const CARD_CATALOG: CardDef[] = [
     deck: 'parmiologie',
     rarity: 'peu_commune',
     copies: 3,
-    costGold: 2,
+    costGold: 1,
     costLumineth: 0,
     balanceShift: 1,
-    shortEffect: '+2 Or et +1 Lumineth (+1 Or suppl. si contrôle au Désert Méridional).',
+    shortEffect: '+3 Or et +1 Lumineth (+1 Or suppl. si contrôle au Désert Méridional).',
     fullText:
-      'Gagnez +2 Or et +1 Lumineth (plafonds respectés). Bonus : +1 Or supplémentaire si vous contrôlez un site du Désert Méridional.',
+      'Gagnez +3 Or et +1 Lumineth (plafonds respectés). Bonus : +1 Or supplémentaire (+4 Or au total) si vous contrôlez un site du Désert Méridional.',
   },
   {
     defId: 'charte_d_occupation',
@@ -261,12 +261,12 @@ export const CARD_CATALOG: CardDef[] = [
     deck: 'parmiologie',
     rarity: 'peu_commune',
     copies: 3,
-    costGold: 2,
+    costGold: 1,
     costLumineth: 0,
     balanceShift: 1,
-    shortEffect: 'Votre prochaine pose d’Influence coûte 1 Or au lieu de 2 Or (ancrage requis).',
+    shortEffect: '2 charges : vos 2 prochaines poses d’Influence coûtent 0 Or (économise 4 Or !).',
     fullText:
-      'Réduit de 1 Or le coût de votre prochaine pose d’Influence (coûte 1 Or au lieu de 2 Or ; ancrage toujours requis).',
+      'Effet actif (2 charges) : vos 2 prochaines poses d’Influence sont entièrement gratuites en Or (0 Or au lieu de 2 Or chacune ; ancrage toujours requis). Coût 1 Or → économise jusqu’à 4 Or !',
     isPersistent: true,
   },
   {
@@ -278,9 +278,9 @@ export const CARD_CATALOG: CardDef[] = [
     costGold: 1,
     costLumineth: 0,
     balanceShift: 1,
-    shortEffect: '+2 Or si 2 sites occupés reliés sans ennemi, sinon +1 Or.',
+    shortEffect: '+3 Or si 2 sites occupés reliés (sinon +2 Or) ET répare l’attrition de vos unités.',
     fullText:
-      'Si vous occupez 2 sites reliés par un chemin sans unité ennemie, gagnez +2 Or ; sinon gagnez +1 Or (plafond 6).',
+      'Si vous occupez 2 sites reliés par un chemin sans ennemi, gagnez +3 Or (sinon +2 Or, plafond 6) ET restaurez intégralement la Force de toutes vos unités affaiblies par l’attrition.',
   },
   {
     defId: 'technologie_de_forgeron',
@@ -288,12 +288,12 @@ export const CARD_CATALOG: CardDef[] = [
     deck: 'parmiologie',
     rarity: 'rare',
     copies: 1,
-    costGold: 3,
+    costGold: 2,
     costLumineth: 0,
     balanceShift: 2,
-    shortEffect: 'Jusqu’au prochain tour, votre prochaine défaite/égalité n’inflige 0 Blessure.',
+    shortEffect: 'Jusqu’au prochain tour : +1 Défense partout (max 3) ET 0 Blessure au prochain combat.',
     fullText:
-      'Jusqu’à votre prochain tour, votre prochaine défaite ou égalité en combat ne vous inflige aucune Blessure.',
+      'Jusqu’à votre prochain tour, toutes vos unités en défense gagnent +1 Force (plafond 3) ET votre prochain combat (victoire, égalité ou défaite) ne vous inflige aucune Blessure.',
     isPersistent: true,
   },
   {
@@ -302,12 +302,12 @@ export const CARD_CATALOG: CardDef[] = [
     deck: 'parmiologie',
     rarity: 'rare',
     copies: 1,
-    costGold: 3,
+    costGold: 2,
     costLumineth: 0,
     balanceShift: 2,
-    shortEffect: '+1 Force d’attaque lors de votre prochaine attaque ce tour (plafond 3).',
+    shortEffect: 'Ce tour : toutes vos attaques gagnent +1 Force (max 3) ET ignorent les Tours de guet.',
     fullText:
-      'Lors de votre prochaine attaque ce tour, votre Force d’attaque gagne +1 (dans la limite stricte du plafond de 3 par cité).',
+      'Pour tout ce tour, toutes vos attaques gagnent +1 Force (dans la limite du plafond de 3) ET ignorent complètement le bonus défensif des Tours de guet ennemies.',
     isPersistent: true,
   },
 
@@ -321,9 +321,9 @@ export const CARD_CATALOG: CardDef[] = [
     costGold: 1,
     costLumineth: 0,
     balanceShift: 'zero',
-    shortEffect: 'Ramène la Balance sur ÉQUILIBRE (0) et rapporte +1 Or.',
+    shortEffect: 'Ramène la Balance sur ÉQUILIBRE (0) et rapporte +2 Or.',
     fullText:
-      'Ramène immédiatement la Balance sur ÉQUILIBRE (0) et rapporte +1 Or.',
+      'Ramène immédiatement la Balance sur ÉQUILIBRE (0) et vous rapporte +2 Or (plafond 6).',
   },
   {
     defId: 'sables_mouvants',
@@ -334,9 +334,9 @@ export const CARD_CATALOG: CardDef[] = [
     costGold: 1,
     costLumineth: 0,
     balanceShift: 0,
-    shortEffect: 'Bloque 1 segment de route (infranchissable jusqu’à votre prochain tour).',
+    shortEffect: 'Bloque 1 route terrestre jusqu’au prochain tour (survolable par les Ailés).',
     fullText:
-      'Place un jeton Blocage sur 1 segment de route de votre choix : infranchissable jusqu’à votre prochain tour.',
+      'Place un jeton Blocage sur 1 segment de route de votre choix : infranchissable pour les Kra’els non ailés jusqu’à votre prochain tour (les Kra’els ailés peuvent le survoler).',
   },
   {
     defId: 'pretresse_d_auraclia',
@@ -360,9 +360,9 @@ export const CARD_CATALOG: CardDef[] = [
     costGold: 1,
     costLumineth: 0,
     balanceShift: 0,
-    shortEffect: '+2 Or (+1 Or suppl. si vous occupez un site côtier ou Îles de la Dent).',
+    shortEffect: '+3 Or (+1 Or suppl. si vous occupez un site côtier ou Îles de la Dent).',
     fullText:
-      'Gagnez +2 Or. Bonus : +1 Or supplémentaire si vous occupez un site côtier ou les Îles de la Dent.',
+      'Gagnez +3 Or (plafond 6). Bonus : +1 Or supplémentaire (+4 au total) si vous occupez un site côtier ou les Îles de la Dent.',
   },
   {
     defId: 'emissaire_d_aerenthia',
@@ -371,11 +371,11 @@ export const CARD_CATALOG: CardDef[] = [
     rarity: 'peu_commune',
     copies: 3,
     costGold: 1,
-    costLumineth: 1,
+    costLumineth: 0,
     balanceShift: 0,
-    shortEffect: '+1 Or et +1 Lumineth (+2 Or et +1 Lumineth si Balance = 0).',
+    shortEffect: '+2 Or et +1 Lumineth (+3 Or et +2 Lumineths si Balance = 0).',
     fullText:
-      'Gagnez +1 Or et +1 Lumineth. Si la Balance est sur ÉQUILIBRE (0), gagnez +2 Or et +1 Lumineth à la place.',
+      'Gagnez +2 Or et +1 Lumineth. Si la Balance est sur ÉQUILIBRE (0), gagnez +3 Or et +2 Lumineths à la place (plafonds respectés).',
   },
   {
     defId: 'accord_d_arcadia',
@@ -383,7 +383,7 @@ export const CARD_CATALOG: CardDef[] = [
     deck: 'equilibre',
     rarity: 'peu_commune',
     copies: 3,
-    costGold: 2,
+    costGold: 1,
     costLumineth: 0,
     balanceShift: 0,
     shortEffect: 'Choisissez 1 site : aucun combat possible jusqu’à votre prochain tour.',
@@ -396,12 +396,12 @@ export const CARD_CATALOG: CardDef[] = [
     deck: 'equilibre',
     rarity: 'peu_commune',
     copies: 3,
-    costGold: 2,
+    costGold: 1,
     costLumineth: 0,
     balanceShift: 0,
-    shortEffect: 'Aucune Blessure lors du prochain combat initié ce tour.',
+    shortEffect: '0 Blessure lors du prochain combat ce tour ET redresse 1 cube d’Action.',
     fullText:
-      'Aucun joueur ne subit de Blessure (Griffes) lors du prochain combat initié ce tour.',
+      'Aucun joueur ne subit de Blessure lors du prochain combat initié ce tour ET vous redressez 1 cube d’Action (0 PA net).',
   },
   {
     defId: 'mediation_des_anciens',
@@ -412,9 +412,9 @@ export const CARD_CATALOG: CardDef[] = [
     costGold: 0,
     costLumineth: 1,
     balanceShift: 'toward_zero',
-    shortEffect: 'Retirez 1 Blessure ET rapprochez la Balance d’1 cran vers 0.',
+    shortEffect: 'Retirez 1 Blessure, rapprochez la Balance d’1 cran vers 0 ET gagnez +1 Or.',
     fullText:
-      'Retirez 1 cube Blessure de votre jauge ET déplacez la Balance d’1 cran vers 0.',
+      'Retirez 1 cube Blessure de votre jauge, déplacez la Balance d’1 cran vers 0 ET gagnez +1 Or.',
   },
   {
     defId: 'don_du_vortex',
@@ -423,11 +423,11 @@ export const CARD_CATALOG: CardDef[] = [
     rarity: 'rare',
     copies: 1,
     costGold: 0,
-    costLumineth: 2,
+    costLumineth: 1,
     balanceShift: 0,
-    shortEffect: 'Sacrifiez 1 unité sur la carte pour piocher immédiatement 2 cartes gratuites.',
+    shortEffect: 'Sacrifiez 1 unité pour piocher 2 cartes gratuites ET redresser 1 Action.',
     fullText:
-      'Sacrifiez 1 de vos unités sur la carte (retour en Réserve) pour piocher immédiatement 2 cartes gratuites.',
+      'Sacrifiez 1 de vos unités sur la carte (retour en Réserve) pour piocher immédiatement 2 cartes gratuites et redresser 1 cube d’Action (0 PA net).',
   },
   {
     defId: 'cycle_de_kaelimnor',
@@ -435,12 +435,12 @@ export const CARD_CATALOG: CardDef[] = [
     deck: 'equilibre',
     rarity: 'rare',
     copies: 1,
-    costGold: 2,
+    costGold: 1,
     costLumineth: 0,
     balanceShift: 'invert',
-    shortEffect: 'Inverse la Balance (-2 → +2). Si Balance = 0, gagnez +2 Or à la place.',
+    shortEffect: 'Inverse la Balance (-2 → +2) et +1 Or (+3 Or si Balance = 0).',
     fullText:
-      'Inverse la Balance (-2 → +2, +1 → -1, etc.). Si la Balance est à 0, gagnez +2 Or à la place.',
+      'Inverse la Balance (-2 → +2, +3 → -3, etc.) et vous rapporte +1 Or. Si la Balance est déjà à 0, gagnez +3 Or à la place.',
   },
 ];
 

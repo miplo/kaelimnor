@@ -1,11 +1,13 @@
-import React from 'react';
-import { Coins, Gem } from 'lucide-react';
+import React, { useRef } from 'react';
+import { Coins, Gem, Search } from 'lucide-react';
 import {
   DECK_INITIAL_SIZE,
   DECK_META,
   formatBalanceShift,
 } from '../data/cardCatalog';
+import { isFreeActionCard } from '../engine/gameReducer';
 import { CardDef } from '../types/game';
+import { useCardZoom } from './CardZoomContext';
 
 interface EffectiveCost {
   gold: number;
@@ -52,9 +54,33 @@ export const KaelimnorCard: React.FC<KaelimnorCardProps> = ({
   conditionNote,
   onPlay,
 }) => {
+  const cardRef = useRef<HTMLDivElement>(null);
+  const { openCardZoom } = useCardZoom();
   const meta = DECK_META[def.deck];
   const artwork = def.artImage ?? meta.cardBack;
   const balanceText = formatBalanceShift(def.balanceShift);
+  const isFreeAction = isFreeActionCard(def.defId);
+
+  const handleInspect = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const rect = cardRef.current?.getBoundingClientRect();
+    const originRect = rect
+      ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+      : {
+          left: window.innerWidth / 2 - 90,
+          top: window.innerHeight / 2 - 135,
+          width: 180,
+          height: 270,
+        };
+    openCardZoom({
+      def,
+      originRect,
+      effCost,
+      conditionNote,
+    });
+  };
+
+  const isHandDisabled = variant === 'hand' && !playable;
 
   const cardInner = (
     <>
@@ -65,7 +91,9 @@ export const KaelimnorCard: React.FC<KaelimnorCardProps> = ({
         referrerPolicy="no-referrer"
         decoding="async"
         draggable={false}
-        className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center transition-transform duration-200 group-hover:scale-[1.03]"
+        className={`pointer-events-none absolute inset-0 h-full w-full object-cover object-center transition-transform duration-200 ${
+          isHandDisabled ? 'opacity-45' : 'group-hover:scale-[1.03]'
+        }`}
       />
 
       {/* Measured contrast scrims: dark top & bottom bands, clear luminous window over the central crest */}
@@ -79,7 +107,11 @@ export const KaelimnorCard: React.FC<KaelimnorCardProps> = ({
       />
 
       {/* Card Content Overlay */}
-      <div className="relative z-10 flex h-full flex-col justify-between p-2.5">
+      <div
+        className={`relative z-10 flex h-full flex-col justify-between p-2.5 ${
+          isHandDisabled ? 'opacity-50' : ''
+        }`}
+      >
         {/* TOP HEADER: Deck / Rarity + Balance Shift + Title */}
         <div>
           <div className="flex items-center justify-between gap-1 text-[10px] leading-none">
@@ -150,7 +182,10 @@ export const KaelimnorCard: React.FC<KaelimnorCardProps> = ({
               <button
                 type="button"
                 disabled={!canBuy}
-                onClick={onBuy}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onBuy?.();
+                }}
                 className="rounded border border-[#d97706]/70 bg-[#d97706] hover:bg-[#f59e0b] px-2.5 py-1 text-[11px] font-bold text-[#1a0f04] shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-35 disabled:bg-[#232c40] disabled:text-[#94a3b8] disabled:border-[#a1834f]/30 disabled:cursor-not-allowed"
               >
                 Acheter
@@ -158,7 +193,13 @@ export const KaelimnorCard: React.FC<KaelimnorCardProps> = ({
             </div>
           ) : (
             <div className="mt-1.5 flex items-center justify-between gap-1.5 border-t border-[#a1834f]/35 pt-1.5 text-[11px]">
-              <span className="text-[#cbd5e1] font-mono-num text-[10.5px]">1 PA</span>
+              <span
+                className={`font-mono-num text-[10.5px] ${
+                  isFreeAction ? 'text-[#2dd4bf] font-semibold' : 'text-[#cbd5e1]'
+                }`}
+              >
+                {isFreeAction ? '0 PA' : '1 PA'}
+              </span>
               <span className="font-bold text-[#fbbf24] group-hover:text-[#fef08a] whitespace-nowrap">
                 Jouer la carte
               </span>
@@ -166,26 +207,50 @@ export const KaelimnorCard: React.FC<KaelimnorCardProps> = ({
           )}
         </div>
       </div>
+
+      {/* Magnifying Glass Overlay Button (always interactive, opens animated fullscreen modal) */}
+      <button
+        type="button"
+        onClick={handleInspect}
+        aria-label={`Agrandir la carte ${def.name}`}
+        title="Inspecter la carte en plein écran"
+        className="absolute right-2 top-[56px] z-20 flex h-7 w-7 items-center justify-center rounded-full border border-[#e8d5a8]/45 bg-[#090f1d]/80 text-[#e8d5a8] shadow-md backdrop-blur-xs transition-all duration-150 hover:scale-110 hover:border-[#fbbf24] hover:bg-[#1a2234] hover:text-[#fef08a] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fbbf24] cursor-pointer"
+      >
+        <Search className="h-3.5 w-3.5" />
+      </button>
     </>
   );
 
   if (variant === 'hand') {
     return (
-      <button
-        type="button"
-        disabled={!playable}
-        onClick={onPlay}
+      <div
+        ref={cardRef}
+        role="button"
+        tabIndex={playable ? 0 : -1}
+        aria-disabled={!playable}
+        onClick={() => {
+          if (playable) onPlay?.();
+        }}
+        onKeyDown={(e) => {
+          if (playable && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            onPlay?.();
+          }
+        }}
         title={def.fullText}
-        className="group relative flex flex-col overflow-hidden rounded-lg border-2 bg-[#0a0f1c] text-left shadow-lg transition-transform duration-150 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fbbf24] cursor-pointer disabled:opacity-45 disabled:hover:translate-y-0 disabled:cursor-not-allowed min-h-[234px] xl:min-h-[252px] 2xl:min-h-[276px]"
+        className={`group relative flex flex-col overflow-hidden rounded-lg border-2 bg-[#0a0f1c] text-left shadow-lg transition-transform duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fbbf24] min-h-[234px] xl:min-h-[252px] 2xl:min-h-[276px] ${
+          playable ? 'hover:-translate-y-0.5 cursor-pointer' : 'cursor-not-allowed'
+        }`}
         style={{ borderColor: meta.borderColor }}
       >
         {cardInner}
-      </button>
+      </div>
     );
   }
 
   return (
     <div
+      ref={cardRef}
       title={def.fullText}
       className="group relative flex flex-col overflow-hidden rounded-lg border-2 bg-[#0a0f1c] shadow-lg transition-transform duration-150 hover:-translate-y-0.5 min-h-[238px] xl:min-h-[258px] 2xl:min-h-[286px]"
       style={{ borderColor: meta.borderColor }}

@@ -1,7 +1,22 @@
-import React from 'react';
-import { BookOpen, Check, Copy, Globe, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  BookOpen,
+  Check,
+  Copy,
+  FolderOpen,
+  Globe,
+  Music,
+  Pause,
+  Play,
+  RotateCcw,
+  SkipBack,
+  SkipForward,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { countInfluenceOnMap, MAX_INFLUENCE, MAX_TURNS } from '../engine/gameReducer';
 import { GameState, OnlineSessionInfo } from '../types/game';
+import { musicPlayer, MusicPlayerSnapshot } from '../utils/music';
 
 interface TopBarProps {
   state: GameState;
@@ -24,6 +39,37 @@ export const TopBar: React.FC<TopBarProps> = ({
   onCopyInviteLink,
   linkCopied = false,
 }) => {
+  const [musicOpen, setMusicOpen] = useState(false);
+  const [musicSnap, setMusicSnap] = useState<MusicPlayerSnapshot>(() =>
+    musicPlayer.getSnapshot(),
+  );
+  const musicMenuRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    return musicPlayer.subscribe(() => {
+      setMusicSnap(musicPlayer.getSnapshot());
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!musicOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (musicMenuRef.current && !musicMenuRef.current.contains(e.target as Node)) {
+        setMusicOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMusicOpen(false);
+    };
+    window.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      window.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [musicOpen]);
+
   const activePlayer = state.players[state.activePlayer];
   const localOnlinePlayer = onlineSession ? state.players[onlineSession.role] : null;
   const isMyOnlineTurn = Boolean(
@@ -168,11 +214,180 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span>Aide de jeu</span>
         </button>
 
+        {/* Music Player Popover Control */}
+        <div ref={musicMenuRef} className="relative shrink-0">
+          <button
+            type="button"
+            onClick={() => setMusicOpen((o) => !o)}
+            aria-label="Musique de fond (.mp3)"
+            title={
+              musicSnap.currentTrack
+                ? `Musique : ${musicSnap.currentTrack.title}${musicSnap.isPlaying ? ' (en lecture)' : ' (en pause)'}`
+                : 'Musique de fond (.mp3) — Cliquer pour gérer ou importer'
+            }
+            className={`relative flex h-7 items-center gap-1.5 rounded border px-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              musicOpen || musicSnap.isPlaying
+                ? 'border-[#38bdf8]/65 bg-[#0c2438] text-[#e0f2fe]'
+                : 'border-[#a1834f]/35 bg-[#1a2234] text-[#cbd5e1] hover:border-[#d97706] hover:text-[#f3ead8]'
+            }`}
+          >
+            <Music className={`h-3.5 w-3.5 ${musicSnap.isPlaying ? 'text-[#38bdf8]' : ''}`} />
+            <span className="hidden md:inline max-w-[92px] truncate">
+              {musicSnap.currentTrack ? musicSnap.currentTrack.title : 'Musique'}
+            </span>
+            {musicSnap.isPlaying && (
+              <span className="h-1.5 w-1.5 rounded-full bg-[#38bdf8] animate-pulse shrink-0" />
+            )}
+          </button>
+
+          {musicOpen && (
+            <div className="absolute right-0 top-9 z-50 w-[300px] rounded-lg border border-[#a1834f]/50 bg-[#0f172a]/98 p-3 shadow-2xl backdrop-blur-md space-y-3 text-xs">
+              <div className="flex items-center justify-between gap-2 border-b border-[#a1834f]/25 pb-2">
+                <div className="flex items-center gap-1.5 font-display text-xs font-bold text-[#e8d5a8]">
+                  <Music className="h-3.5 w-3.5 text-[#38bdf8]" />
+                  <span>Musique de Kaelimnor</span>
+                </div>
+                <span className="font-mono-num text-[10.5px] text-[#94a3b8]">
+                  {musicSnap.tracks.length} piste{musicSnap.tracks.length > 1 ? 's' : ''}
+                </span>
+              </div>
+
+              {musicSnap.tracks.length > 0 ? (
+                <>
+                  {/* Now Playing + Transport */}
+                  <div className="rounded border border-[#a1834f]/25 bg-[#090f1d] p-2.5 space-y-2">
+                    <div className="truncate font-semibold text-[#f3ead8]">
+                      {musicSnap.currentTrack?.title ?? '—'}
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => musicPlayer.prevTrack()}
+                          aria-label="Piste précédente"
+                          className="flex h-7 w-7 items-center justify-center rounded border border-[#a1834f]/35 bg-[#1a2234] text-[#cbd5e1] hover:border-[#38bdf8] hover:text-white cursor-pointer"
+                        >
+                          <SkipBack className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => musicPlayer.togglePlay()}
+                          aria-label={musicSnap.isPlaying ? 'Mettre en pause' : 'Lire'}
+                          className="flex h-7 w-8 items-center justify-center rounded bg-[#d97706] hover:bg-[#f59e0b] text-[#1a0f04] cursor-pointer"
+                        >
+                          {musicSnap.isPlaying ? (
+                            <Pause className="h-3.5 w-3.5 fill-current" />
+                          ) : (
+                            <Play className="h-3.5 w-3.5 fill-current" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => musicPlayer.nextTrack()}
+                          aria-label="Piste suivante"
+                          className="flex h-7 w-7 items-center justify-center rounded border border-[#a1834f]/35 bg-[#1a2234] text-[#cbd5e1] hover:border-[#38bdf8] hover:text-white cursor-pointer"
+                        >
+                          <SkipForward className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 flex-1 justify-end">
+                        <button
+                          type="button"
+                          onClick={() => musicPlayer.toggleMute()}
+                          aria-label={musicSnap.isMuted ? 'Rétablir la musique' : 'Couper la musique'}
+                          className="text-[#94a3b8] hover:text-white cursor-pointer"
+                        >
+                          {musicSnap.isMuted || musicSnap.volume === 0 ? (
+                            <VolumeX className="h-3.5 w-3.5 text-[#64748b]" />
+                          ) : (
+                            <Volume2 className="h-3.5 w-3.5 text-[#38bdf8]" />
+                          )}
+                        </button>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={musicSnap.isMuted ? 0 : Math.round(musicSnap.volume * 100)}
+                          onChange={(e) => musicPlayer.setVolume(Number(e.target.value) / 100)}
+                          aria-label="Volume de la musique"
+                          className="w-20 accent-[#38bdf8] cursor-pointer"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Playlist */}
+                  <div className="max-h-36 overflow-y-auto space-y-1 pr-0.5">
+                    {musicSnap.tracks.map((track, idx) => {
+                      const active = idx === musicSnap.currentIndex;
+                      return (
+                        <button
+                          key={track.id}
+                          type="button"
+                          onClick={() => void musicPlayer.play(idx)}
+                          className={`flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-[11px] transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#0c4a6e]/55 text-[#e0f2fe] font-semibold'
+                              : 'text-[#cbd5e1] hover:bg-[#1a2234]'
+                          }`}
+                        >
+                          <span className="truncate">
+                            {idx + 1}. {track.title}
+                          </span>
+                          {active && musicSnap.isPlaying && (
+                            <span className="text-[10px] text-[#38bdf8] shrink-0">♪</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : (
+                <div className="rounded border border-dashed border-[#a1834f]/40 bg-[#090f1d] p-2.5 text-[11px] text-[#94a3b8] space-y-1.5">
+                  <p>
+                    Aucun fichier <code className="text-[#e8d5a8]">.mp3</code> détecté dans{' '}
+                    <code className="text-[#7dd3fc]">public/audio/music/</code>.
+                  </p>
+                  <p>
+                    Copiez vos pistes dans ce dossier (détection automatique) ou importez-les immédiatement ci-dessous :
+                  </p>
+                </div>
+              )}
+
+              {/* Local .mp3 Picker */}
+              <div>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".mp3,audio/mpeg,audio/*"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    if (e.target.files && e.target.files.length > 0) {
+                      musicPlayer.addLocalFiles(e.target.files);
+                      e.target.value = '';
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex w-full items-center justify-center gap-1.5 rounded border border-[#38bdf8]/45 bg-[#0c2438] hover:bg-[#11334f] px-3 py-1.5 text-[11.5px] font-semibold text-[#e0f2fe] transition-colors cursor-pointer"
+                >
+                  <FolderOpen className="h-3.5 w-3.5 text-[#38bdf8]" />
+                  <span>Importer des .mp3 locaux</span>
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
         <button
           type="button"
           onClick={onToggleSound}
-          aria-label={soundOn ? 'Couper les sons' : 'Activer les sons'}
-          title={soundOn ? 'Couper les sons' : 'Activer les sons'}
+          aria-label={soundOn ? 'Couper les bruitages' : 'Activer les bruitages'}
+          title={soundOn ? 'Couper les bruitages (SFX)' : 'Activer les bruitages (SFX)'}
           className="flex h-7 w-7 items-center justify-center rounded border border-[#a1834f]/35 bg-[#1a2234] text-[#cbd5e1] hover:border-[#d97706] hover:text-[#f3ead8] transition-colors shrink-0 cursor-pointer"
         >
           {soundOn ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5 text-[#64748b]" />}

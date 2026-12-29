@@ -43,11 +43,13 @@ import {
   getExpressAnchorableNodes,
   getInfluencePlaceableNodes,
   getMaxActionsThisTurn,
+  getVanguardDeployableNodes,
   hasCoastalPresence,
   hasConnectedCities,
   hasDesertControl,
   hasEnemyFreeSupplyLine,
   hasWestControl,
+  isFreeActionCard,
   isValidGroupMove,
   isValidMove,
   MAX_GOLD,
@@ -557,16 +559,25 @@ function resolveAIPendingPrompt(state: GameState): GameAction | null {
         const amt = Math.min(2, ai.gold, lumRoom);
         return { type: 'RESOLVE_CARD_CHOICE', payload: { tradeGoldToLum: amt } };
       }
-      return { type: 'RESOLVE_CARD_CHOICE', payload: {} };
+      return {
+        type: 'RESOLVE_CARD_CHOICE',
+        payload: { mode: lumRoom >= goldRoom ? 'bonus_lum' : 'bonus_gold' },
+      };
     }
 
     case 'garnison_d_avant_garde': {
-      const deployable = getDeployableNodes(state, aiId);
+      const deployable = getVanguardDeployableNodes(state, aiId);
       if (ai.unitReserve <= 0 || deployable.length === 0) {
         return { type: 'CANCEL_PROMPT' };
       }
       const unitType: UnitType = personality === 'arcaniste' ? 'winged' : 'ground';
       const preferred =
+        deployable.find(
+          (nId) =>
+            state.influenceByNode[nId] !== aiId &&
+            STRATEGIC_HUBS.has(nId) &&
+            !state.units.some((u) => u.owner !== aiId && u.nodeId === nId),
+        ) ??
         deployable.find(
           (nId) =>
             STRATEGIC_HUBS.has(nId) &&
@@ -792,9 +803,15 @@ export function computeNextAIAction(state: GameState): GameAction | null {
   const myInfluenceCount = countInfluenceOnMap(state, aiId);
   const effectiveInfCost = getEffectiveInfluenceCost(state, aiId);
 
-  // Enforce strict per-turn action budget — but allow 0-PA Surcharge (+1 PA) at 0 PA if strategically strong!
+  // Enforce strict per-turn action budget — allow 0-PA free cards or Surcharge (+1 PA) at 0 PA if strategically strong!
   const maxActions = getMaxActionsThisTurn(state);
   if (ai.actionCubes <= 0 || (state.actionsTakenThisTurn ?? 0) >= maxActions) {
+    const freeCard = ai.hand.find(
+      (c) => isFreeActionCard(c.defId) && canPlayCard(state, aiId, c.instanceId),
+    );
+    if (freeCard && (ai.gold < MAX_GOLD || ai.lumineths < MAX_LUMINETH)) {
+      return { type: 'PLAY_CARD', cardInstanceId: freeCard.instanceId };
+    }
     if (
       canUseSurcharge(state, aiId) &&
       (ai.gold >= MAX_GOLD ||

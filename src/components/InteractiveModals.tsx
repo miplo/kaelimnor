@@ -12,6 +12,7 @@ import {
   MapPin,
   Play,
   PlusCircle,
+  Search,
   Shield,
   Shuffle,
   Sparkles,
@@ -22,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { CARD_DEF_BY_ID, DECK_META } from '../data/cardCatalog';
+import { useCardZoom } from './CardZoomContext';
 import {
   ADJACENCY_BY_NODE,
   MAP_EDGES,
@@ -33,7 +35,8 @@ import {
   TERRAIN_META,
 } from '../data/mapData';
 import {
-  BASE_MOVE_POINTS,
+  BASE_GROUND_MOVE_POINTS,
+  BASE_WINGED_MOVE_POINTS,
   BOOST_MOVE_BONUS_PM,
   getNodesWithinSegments,
 } from '../engine/dijkstra';
@@ -46,6 +49,7 @@ import {
   getDeployableNodes,
   getEligibleWatchtowerNodes,
   getRecruitGoldCost,
+  getVanguardDeployableNodes,
   HEAL_LUMINETH_COST,
   INFLUENCE_COST_GOLD,
   MAX_INFLUENCE,
@@ -148,6 +152,7 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
   onCopyInviteLink,
   onClearOnlineError,
 }) => {
+  const { openCardZoom } = useCardZoom();
   // Setup Modal local fields
   const [mode, setMode] = useState<GameMode>(() =>
     initialRoomCode ? 'online_2p' : 'vs_ai',
@@ -687,7 +692,7 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
                                 ? 'Accessible · 30% sous-optimal'
                                 : diff === 'normal'
                                   ? 'Cohérent · Selon profil'
-                                  : `Optimal · Balance & ${BASE_MOVE_POINTS} PM`}
+                                  : `Optimal · Balance & ${BASE_GROUND_MOVE_POINTS}/${BASE_WINGED_MOVE_POINTS} PM`}
                             </div>
                           </button>
                         );
@@ -853,7 +858,7 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
               <div>
                 <div className="font-display font-semibold text-[#e8d5a8]">Kra’els & Attrition (max 3)</div>
                 <p className="mt-1 text-[11px] text-[#94a3b8]">
-                  Ailé ({RECRUIT_WINGED_COST_GOLD} Or · Force 1 · -1 PM) · Non ailé ({RECRUIT_GROUND_COST_GOLD} Or · Force 2). {BASE_MOVE_POINTS} PM · Mobilisation 1 tour · 1 Blessure chacun.
+                  Ailé ({RECRUIT_WINGED_COST_GOLD} Or · F1 · {BASE_WINGED_MOVE_POINTS} PM · Vol/Survol/Esquive) · Non ailé ({RECRUIT_GROUND_COST_GOLD} Or · F2 · {BASE_GROUND_MOVE_POINTS} PM). Mobilisation 1 tour · 1 Blessure chacun.
                 </p>
               </div>
             </div>
@@ -1015,7 +1020,10 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
 
           <div className="border-b border-[#38bdf8]/25 bg-[#0b1324] px-4 py-2 text-[11.5px] text-[#e2e8f0] flex flex-wrap items-center gap-x-4 gap-y-1">
             <span>
-              <strong className="text-[#38bdf8]">Déplacement :</strong> {BASE_MOVE_POINTS} PM / Action (+{BOOST_MOVE_BONUS_PM} PM pour 1 Lum. · 1 déplacement/unité/tour)
+              <strong className="text-[#38bdf8]">Déplacement :</strong> Sol {BASE_GROUND_MOVE_POINTS} PM · Ailé {BASE_WINGED_MOVE_POINTS} PM (+{BOOST_MOVE_BONUS_PM} PM pour 1 Lum. · 1 déplacement/unité/tour)
+            </span>
+            <span>
+              <strong className="text-[#38bdf8]">Vol (Ailé) :</strong> -1 PM terrains · survole ennemis & Sables · Océan Sombre · Esquive aérienne
             </span>
             <span>
               <strong className="text-[#fbbf24]">Surcharge (1/tour) :</strong> {SURCHARGE_COST_GOLD} Or + {SURCHARGE_COST_LUMINETH} Lum. (0 PA) → +1 Action
@@ -1032,7 +1040,7 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
             {(
               [
                 ['balance', 'Balance Arcanie ↔ Parmiologie'],
-                ['movement', `Déplacements (${BASE_MOVE_POINTS} PM) & Coûts`],
+                ['movement', `Déplacements (${BASE_GROUND_MOVE_POINTS}/${BASE_WINGED_MOVE_POINTS} PM) & Coûts`],
                 ['player', 'Fiche Aide-Mémoire'],
                 ['board', 'Plateau de Commandement'],
               ] as const
@@ -1131,7 +1139,7 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
                     {wingedCost === 0 ? '1 PA · Gratuit (+3)' : `1 PA · ${wingedCost} Or`}
                   </div>
                   <div className="mt-0.5 text-[11px] text-[#94a3b8]">
-                    -1 PM/segment (min 1) · Force 1
+                    {BASE_WINGED_MOVE_POINTS} PM · Force 1 · Survol ennemis/Sables, Océan Sombre & Esquive aérienne
                   </div>
                 </button>
 
@@ -1161,7 +1169,7 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
                   </div>
                   <div className="mt-0.5 text-[11px] text-[#94a3b8]">
                     {canAffordGround
-                      ? 'Coûts standards · Force 2'
+                      ? `${BASE_GROUND_MOVE_POINTS} PM · Force 2 · Garnison & siège lourd`
                       : `${groundCost} Or requis (${p.gold} Or disp.)`}
                   </div>
                 </button>
@@ -1685,7 +1693,7 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
                 <>
                   <div className="space-y-1.5">
                     <div className="text-xs font-medium text-[#e8d5a8]">
-                      Choisissez l’unité qui ignorera le terrain (1 PM/segment au prochain mouvement ce tour) :
+                      Choisissez l’unité qui gagnera +2 PM et 1 PM/segment (ignore terrain & turbulences) au prochain mouvement ce tour :
                     </div>
                     {ownUnits.map((u) => {
                       const locked = Boolean(u.hasMovedThisTurn || u.recruitedThisTurn);
@@ -1832,8 +1840,8 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
                     className="w-full rounded bg-[#38bdf8] py-2 text-xs font-bold text-[#082f49] cursor-pointer"
                   >
                     {victim.lumineths > 0
-                      ? `Voler 1 Lumineth à ${victim.name}`
-                      : 'Prendre 1 Lumineth dans la réserve commune'}
+                      ? `Voler 1 Lumineth à ${victim.name} + 1 réserve (+2 Lum.)`
+                      : 'Prendre 2 Lumineths dans la réserve commune'}
                   </button>
                 </>
               );
@@ -1942,12 +1950,16 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
               );
             })()}
 
-            {/* 10. REGISTRE DE LA GUILDE (V3: Max 2 Or <-> 2 Lumineths) */}
+            {/* 10. REGISTRE DE LA GUILDE (0 PA : Max 2 Or <-> 2 Lumineths + 1 bonus dans la ressource reçue) */}
             {prompt.defId === 'registre_de_la_guilde' && (() => {
               const maxAvailable = tradeDir === 'g2l' ? Math.min(2, p.gold) : Math.min(2, p.lumineths);
               const clampedQty = Math.min(tradeQty, Math.max(0, maxAvailable));
+              const receiveLabel = tradeDir === 'g2l' ? 'Lumineth(s)' : 'Or';
               return (
                 <>
+                  <div className="rounded border border-[#2dd4bf]/35 bg-[#0a2126] px-3 py-1.5 text-[11px] text-[#ccfbf1]">
+                    <strong>Action gratuite (0 PA) :</strong> convertissez 0 à 2 ressources ET gagnez <strong>+1 bonus</strong> en {receiveLabel}.
+                  </div>
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
@@ -1973,9 +1985,9 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
                     </button>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-xs text-[#cbd5e1]">Quantité à convertir (max 2) :</span>
+                    <span className="text-xs text-[#cbd5e1]">Quantité à convertir (0 à 2) :</span>
                     <div className="flex gap-1.5">
-                      {[1, 2].map((q) => (
+                      {[0, 1, 2].map((q) => (
                         <button
                           key={q}
                           type="button"
@@ -1996,22 +2008,27 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
                     type="button"
                     onClick={() =>
                       resolve(
-                        tradeDir === 'g2l'
-                          ? { tradeGoldToLum: clampedQty }
-                          : { tradeLumToGold: clampedQty },
+                        clampedQty === 0
+                          ? { mode: tradeDir === 'g2l' ? 'bonus_lum' : 'bonus_gold' }
+                          : tradeDir === 'g2l'
+                            ? { tradeGoldToLum: clampedQty }
+                            : { tradeLumToGold: clampedQty },
                       )
                     }
                     className="w-full rounded bg-[#d97706] py-2 text-xs font-bold text-[#1a0f04] cursor-pointer"
                   >
-                    Valider la conversion ({clampedQty})
+                    {clampedQty === 0
+                      ? `Recevoir +1 ${receiveLabel} (0 PA)`
+                      : `Convertir ${clampedQty} → +${clampedQty + 1} ${receiveLabel} (0 PA)`}
                   </button>
                 </>
               );
             })()}
 
-            {/* 11. GARNISON D'AVANT-GARDE (V3: Tout site contrôlé ou cité Sanctuaire) */}
+            {/* 11. GARNISON D'AVANT-GARDE (Tout site contrôlé, Sanctuaire, OU site libre adjacent — SANS mobilisation !) */}
             {prompt.defId === 'garnison_d_avant_garde' && (() => {
-              const sites = getDeployableNodes(state, prompt.playerId);
+              const baseDeploy = new Set(getDeployableNodes(state, prompt.playerId));
+              const sites = getVanguardDeployableNodes(state, prompt.playerId);
               const activeNode = sites.includes(selectedNodeId) ? selectedNodeId : sites[0];
               if (p.unitReserve <= 0) {
                 return <p className="text-xs text-[#fda4af]">Votre Réserve d’unités est vide.</p>;
@@ -2020,28 +2037,37 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
                 <>
                   <div>
                     <div className="text-xs font-medium text-[#e8d5a8] mb-1.5">
-                      Site de déploiement (contrôlé ou Sanctuaire) :
+                      Site de déploiement (contrôlé, Sanctuaire ou avant-garde adjacente) :
                     </div>
                     <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
-                      {sites.map((s) => (
-                        <button
-                          key={s}
-                          type="button"
-                          onClick={() => setSelectedNodeId(s)}
-                          className={`rounded border px-3 py-1.5 text-xs font-medium cursor-pointer ${
-                            activeNode === s
-                              ? 'border-[#d97706] bg-[#d97706]/25 text-[#fef3c7]'
-                              : 'border-[#a1834f]/25 bg-[#1a2234] text-[#cbd5e1]'
-                          }`}
-                        >
-                          {NODE_BY_ID[s]?.name}
-                          {s === p.startingNodeId ? ' (Sanctuaire)' : ''}
-                        </button>
-                      ))}
+                      {sites.map((s) => {
+                        const isVanguard = !baseDeploy.has(s);
+                        return (
+                          <button
+                            key={s}
+                            type="button"
+                            onClick={() => setSelectedNodeId(s)}
+                            className={`rounded border px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                              activeNode === s
+                                ? 'border-[#d97706] bg-[#d97706]/25 text-[#fef3c7]'
+                                : isVanguard
+                                  ? 'border-[#38bdf8]/45 bg-[#0c2337] text-[#bae6fd]'
+                                  : 'border-[#a1834f]/25 bg-[#1a2234] text-[#cbd5e1]'
+                            }`}
+                          >
+                            {NODE_BY_ID[s]?.name}
+                            {s === p.startingNodeId
+                              ? ' (Sanctuaire)'
+                              : isVanguard
+                                ? ' · Avant-garde'
+                                : ''}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
-                  <div className="rounded border border-[#fbbf24]/30 bg-[#1a160c] px-3 py-1.5 text-[11px] text-[#fde68a]">
-                    <strong>Mobilisation :</strong> l’unité déployée ne peut ni se déplacer ni attaquer ce tour (défense active).
+                  <div className="rounded border border-[#34d399]/40 bg-[#07261c] px-3 py-1.5 text-[11px] text-[#a7f3d0]">
+                    <strong>Déploiement d’élite (sans mobilisation) :</strong> l’unité est immédiatement opérationnelle et peut se déplacer ou attaquer dès ce tour !
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <button
@@ -2049,14 +2075,14 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
                       onClick={() => resolve({ nodeId: activeNode, unitType: 'winged' })}
                       className="rounded border border-[#38bdf8]/45 bg-[#38bdf8]/15 hover:bg-[#38bdf8]/25 py-2 text-xs font-semibold text-[#e0f2fe] cursor-pointer"
                     >
-                      Déployer Kra’el ailé
+                      Déployer Kra’el ailé (3 PM)
                     </button>
                     <button
                       type="button"
                       onClick={() => resolve({ nodeId: activeNode, unitType: 'ground' })}
                       className="rounded border border-[#fbbf24]/45 bg-[#d97706]/20 hover:bg-[#d97706]/35 py-2 text-xs font-semibold text-[#fef3c7] cursor-pointer"
                     >
-                      Déployer Kra’el non ailé
+                      Déployer Kra’el non ailé (F2)
                     </button>
                   </div>
                 </>
@@ -2157,10 +2183,17 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
                     const cDef = CARD_DEF_BY_ID[c.defId];
                     const deckMeta = DECK_META[cDef.deck];
                     return (
-                      <button
+                      <div
                         key={c.instanceId}
-                        type="button"
+                        role="button"
+                        tabIndex={0}
                         onClick={() => resolve({ topCardInstanceId: c.instanceId })}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            resolve({ topCardInstanceId: c.instanceId });
+                          }
+                        }}
                         className="group relative flex flex-col justify-between overflow-hidden rounded-lg border border-[#14b8a6]/55 bg-[#0b1120] p-2.5 text-left transition-transform duration-150 hover:-translate-y-0.5 cursor-pointer min-h-[210px]"
                       >
                         <img
@@ -2177,13 +2210,43 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
                               'linear-gradient(180deg, rgba(6,10,20,0.92) 0%, rgba(6,10,20,0.3) 45%, rgba(6,10,20,0.95) 100%)',
                           }}
                         />
-                        <div className="relative z-10 font-display text-xs font-bold text-[#fef9ee]">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const parentRect = (
+                              e.currentTarget.parentElement as HTMLElement | null
+                            )?.getBoundingClientRect();
+                            openCardZoom({
+                              def: cDef,
+                              originRect: parentRect
+                                ? {
+                                    left: parentRect.left,
+                                    top: parentRect.top,
+                                    width: parentRect.width,
+                                    height: parentRect.height,
+                                  }
+                                : {
+                                    left: window.innerWidth / 2 - 90,
+                                    top: window.innerHeight / 2 - 135,
+                                    width: 180,
+                                    height: 270,
+                                  },
+                            });
+                          }}
+                          aria-label={`Agrandir la carte ${cDef.name}`}
+                          title="Inspecter la carte en plein écran"
+                          className="absolute right-2 top-2 z-20 flex h-6 w-6 items-center justify-center rounded-full border border-[#e8d5a8]/45 bg-[#090f1d]/80 text-[#e8d5a8] hover:scale-110 hover:border-[#fbbf24] hover:text-[#fef08a] transition-all cursor-pointer"
+                        >
+                          <Search className="h-3 w-3" />
+                        </button>
+                        <div className="relative z-10 pr-7 font-display text-xs font-bold text-[#fef9ee]">
                           {cDef.name}
                         </div>
                         <div className="relative z-10 text-[11px] leading-snug text-[#f1f5f9]">
                           {cDef.shortEffect}
                         </div>
-                      </button>
+                      </div>
                     );
                   })}
                 </div>

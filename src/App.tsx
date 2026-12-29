@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { AlertCircle, Wifi } from 'lucide-react';
 import { BalanceAxisBanner } from './components/BalanceAxisBanner';
+import { CardZoomProvider } from './components/CardZoomContext';
 import { CommandBoard } from './components/CommandBoard';
 import { InteractiveModals } from './components/InteractiveModals';
 import { KaelimnorMap } from './components/KaelimnorMap';
@@ -586,6 +587,7 @@ export default function App() {
   const waitingOpponentName = state.players[effectiveController]?.name ?? 'l’adversaire';
 
   return (
+    <CardZoomProvider>
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0b1120] text-[#f3ead8]">
       <TopBar
         state={state}
@@ -694,5 +696,6 @@ export default function App() {
         onClearOnlineError={() => setOnlineError(null)}
       />
     </div>
+    </CardZoomProvider>
   );
 }

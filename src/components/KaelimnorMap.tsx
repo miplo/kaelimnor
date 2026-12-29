@@ -30,7 +30,8 @@ import {
   MAX_COMBAT_STRENGTH,
 } from '../engine/combat';
 import {
-  BASE_MOVE_POINTS,
+  BASE_GROUND_MOVE_POINTS,
+  BASE_WINGED_MOVE_POINTS,
   BOOST_MOVE_BONUS_PM,
   computeGroupReachableNodes,
   getGroupMovementBudget,
@@ -237,7 +238,7 @@ export const KaelimnorMap: React.FC<KaelimnorMapProps> = ({
   const selectedBudget =
     selectedUnits.length > 0
       ? getGroupMovementBudget(state, selectedUnits, effectiveMoveBoost)
-      : BASE_MOVE_POINTS;
+      : BASE_GROUND_MOVE_POINTS;
   const selectedGroupStrength = selectedUnits.reduce(
     (sum, u) => sum + getUnitEffectiveStrength(u),
     0,
@@ -986,22 +987,24 @@ export const KaelimnorMap: React.FC<KaelimnorMapProps> = ({
                           effectiveMoveBoost ? 'text-[#7dd3fc]' : 'text-[#38bdf8]'
                         }`}
                       >
-                        {selectedBudget} PM{effectiveMoveBoost ? ' (Boost +2)' : ''}
+                        {selectedBudget} PM{effectiveMoveBoost ? ` (Boost +${BOOST_MOVE_BONUS_PM})` : ''}
                       </span>{' '}
-                      · 1 déplacement max / unité / tour (1 Action)
+                      {selectedUnits.every((u) => u.type === 'winged')
+                        ? '· Vol : survole ennemis, Sables & Océan Sombre'
+                        : '· 1 déplacement max / unité / tour (1 Action)'}
                     </div>
                   )}
                 </div>
               </div>
 
-              {/* Boosted Move Toggle (+2 PM for 1 Lumineth) */}
+              {/* Boosted Move Toggle (+1 PM for 1 Lumineth) */}
               {!isSelectedMoveLocked && (
                 <div className="flex items-center justify-between gap-2 border-t border-[#a1834f]/25 pt-1.5">
                   <label
                     title={
                       canBoostNow
-                        ? `Dépenser 1 Lumineth lors de la validation du déplacement pour augmenter le budget de +${BOOST_MOVE_BONUS_PM} PM (4 → 6 PM de base)`
-                        : '1 Lumineth requis pour activer le Boost +2 PM'
+                        ? `Dépenser 1 Lumineth lors de la validation du déplacement pour augmenter le budget de +${BOOST_MOVE_BONUS_PM} PM (Non ailé ${BASE_GROUND_MOVE_POINTS} → ${BASE_GROUND_MOVE_POINTS + BOOST_MOVE_BONUS_PM} PM · Ailé ${BASE_WINGED_MOVE_POINTS} → ${BASE_WINGED_MOVE_POINTS + BOOST_MOVE_BONUS_PM} PM)`
+                        : `1 Lumineth requis pour activer le Boost +${BOOST_MOVE_BONUS_PM} PM`
                     }
                     className={`flex items-center gap-2 rounded border px-2.5 py-1 text-[11px] font-medium transition-colors select-none ${
                       !canBoostNow
@@ -1228,7 +1231,9 @@ export const KaelimnorMap: React.FC<KaelimnorMapProps> = ({
                 <div className="pt-0.5 text-[10.5px] font-medium text-[#e8d5a8]">
                   {combatPreview.defenderRemaining > 0
                     ? `Issue : conserve ${combatPreview.defenderRemaining}`
-                    : 'Issue : site & unités perdus'}
+                    : combatPreview.defenderAirRetreatNodeId
+                      ? `Issue : site perdu · Ailé esquive vers ${NODE_BY_ID[combatPreview.defenderAirRetreatNodeId]?.name}`
+                      : 'Issue : site & unités perdus'}
                 </div>
               </div>
             </div>
@@ -1381,9 +1386,9 @@ export const KaelimnorMap: React.FC<KaelimnorMapProps> = ({
 
         {/* Collapsible Terrain & Token Legend */}
         {showLegend && (
-          <div className="rounded-md border border-[#a1834f]/40 bg-[#0f172a]/95 p-3 text-[11px] text-[#cbd5e1] shadow-xl backdrop-blur-sm w-[245px]">
+          <div className="rounded-md border border-[#a1834f]/40 bg-[#0f172a]/95 p-3 text-[11px] text-[#cbd5e1] shadow-xl backdrop-blur-sm w-[260px]">
             <div className="font-display text-xs font-semibold text-[#e8d5a8] mb-2">
-              Coûts des terrains ({BASE_MOVE_POINTS} PM / Action)
+              Coûts des terrains (Sol {BASE_GROUND_MOVE_POINTS} PM · Ailé {BASE_WINGED_MOVE_POINTS} PM)
             </div>
             <div className="space-y-1.5">
               {Object.entries(TERRAIN_META).map(([key, meta]) => (
@@ -1406,13 +1411,13 @@ export const KaelimnorMap: React.FC<KaelimnorMapProps> = ({
             </div>
             <div className="mt-2.5 border-t border-[#a1834f]/25 pt-2 space-y-1 text-[10.5px] text-[#94a3b8]">
               <div>
-                <strong className="text-[#f3ead8]">Kra’el ailé :</strong> -1 PM/segment (min 1), Force 1
+                <strong className="text-[#38bdf8]">Kra’el ailé ({BASE_WINGED_MOVE_POINTS} PM · F1) :</strong> -1 PM terrains, survole ennemis & Sables, traverse Océan Sombre, <em>Esquive aérienne</em> si vaincu seul en défense
               </div>
               <div>
-                <strong className="text-[#f3ead8]">Kra’el non ailé :</strong> Coûts standards, Force 2
+                <strong className="text-[#fbbf24]">Kra’el non ailé ({BASE_GROUND_MOVE_POINTS} PM · F2) :</strong> Coûts standards, maître des sièges & garnisons (Montagne 3 PM : Boost requis)
               </div>
               <div>
-                <strong className="text-[#f3ead8]">Limite :</strong> {BASE_MOVE_POINTS} PM (+{BOOST_MOVE_BONUS_PM} PM pour 1 Lum.) · 1 déplacement/unité/tour
+                <strong className="text-[#f3ead8]">Boost :</strong> +{BOOST_MOVE_BONUS_PM} PM pour 1 Lum. · 1 déplacement/unité/tour
               </div>
               <div>
                 <strong className="text-[#f3ead8]">Surpuissance :</strong> Surcharge (+1 PA : 3 Or + 1 Lum.) · Soin (2 Lum.) · Ancrage express (+{EXPRESS_ANCHOR_COST_LUMINETH} Lum.)
