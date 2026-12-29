@@ -480,10 +480,11 @@ export function buildShuffledDecks(): Record<DeckType, CardInstance[]> {
   };
 }
 
-/** Calculates exact purchase cost of a card taking the current Balance (-3..+3) into account */
+/** Calculates exact purchase cost of a card taking the current Balance (-3..+3) and active World Event into account */
 export function getEffectiveCardCost(
   def: CardDef,
   balance: BalanceValue,
+  activeEventId?: string | null,
 ): { gold: number; lumineth: number; modified: boolean } {
   let gold = def.costGold;
   let lumineth = def.costLumineth;
@@ -505,6 +506,30 @@ export function getEffectiveCardCost(
       gold = Math.max(0, gold - 1);
       modified = true;
     }
+  }
+
+  // Global World Event market cost modifiers
+  if (activeEventId === 'tempete_d_ether' && def.deck === 'arcanie' && lumineth > 0) {
+    lumineth = Math.max(0, lumineth - 1);
+    modified = true;
+  } else if (activeEventId === 'maree_arcanique' && def.deck === 'arcanie' && gold > 0) {
+    gold = Math.max(0, gold - 1);
+    modified = true;
+  } else if (activeEventId === 'age_des_engrenages' && def.deck === 'parmiologie' && gold > 0) {
+    gold = Math.max(0, gold - 1);
+    modified = true;
+  } else if (activeEventId === 'convergence_astrale' && def.deck === 'equilibre') {
+    if (gold > 0) {
+      gold = Math.max(0, gold - 1);
+      modified = true;
+    }
+    if (lumineth > 0) {
+      lumineth = Math.max(0, lumineth - 1);
+      modified = true;
+    }
+  } else if (activeEventId === 'famine_de_l_ocean_sombre') {
+    gold = gold + 1;
+    modified = true;
   }
 
   return { gold, lumineth, modified };

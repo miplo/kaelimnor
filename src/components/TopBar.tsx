@@ -3,6 +3,7 @@ import {
   BookOpen,
   Check,
   Copy,
+  Crown,
   FolderOpen,
   Globe,
   Music,
@@ -11,10 +12,11 @@ import {
   RotateCcw,
   SkipBack,
   SkipForward,
+  Undo2,
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { countInfluenceOnMap, MAX_INFLUENCE, MAX_TURNS } from '../engine/gameReducer';
+import { countInfluenceOnMap, getMaxInfluence, MAX_TURNS } from '../engine/gameReducer';
 import { GameState, OnlineSessionInfo } from '../types/game';
 import { musicPlayer, MusicPlayerSnapshot } from '../utils/music';
 
@@ -22,6 +24,9 @@ interface TopBarProps {
   state: GameState;
   soundOn: boolean;
   onToggleSound: () => void;
+  canUndo: boolean;
+  undoCount: number;
+  onUndo: () => void;
   onOpenAid: () => void;
   onNewGame: () => void;
   onlineSession?: OnlineSessionInfo | null;
@@ -33,6 +38,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   state,
   soundOn,
   onToggleSound,
+  canUndo,
+  undoCount,
+  onUndo,
   onOpenAid,
   onNewGame,
   onlineSession = null,
@@ -71,6 +79,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   }, [musicOpen]);
 
   const activePlayer = state.players[state.activePlayer];
+  const maxInfluence = getMaxInfluence(state);
   const localOnlinePlayer = onlineSession ? state.players[onlineSession.role] : null;
   const isMyOnlineTurn = Boolean(
     onlineSession &&
@@ -81,9 +90,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   );
 
   return (
-    <header className="relative z-30 flex items-center justify-between gap-3 border-b border-[#a1834f]/30 bg-[#0d1424] px-4 py-1.5 select-none shrink-0">
+    <header className="relative z-30 flex items-center justify-between gap-2.5 border-b border-[#a1834f]/30 bg-[#0d1424] px-3.5 py-1.5 select-none shrink-0">
       {/* Zone 1: Brand & Turn Status */}
-      <div className="flex items-center gap-3 shrink-0 min-w-0">
+      <div className="flex items-center gap-2.5 shrink-0 min-w-0">
         <span className="font-display text-base font-bold tracking-[0.14em] text-[#e8d5a8] whitespace-nowrap shrink-0">
           KAELIMNOR
         </span>
@@ -109,10 +118,10 @@ export const TopBar: React.FC<TopBarProps> = ({
             </svg>
             {activePlayer.name}
           </span>
-          <span className="hidden sm:inline text-[#a1834f]/60" aria-hidden="true">
+          <span className="hidden lg:inline text-[#a1834f]/60" aria-hidden="true">
             ·
           </span>
-          <span className="hidden sm:inline text-[#94a3b8]">
+          <span className="hidden lg:inline text-[#94a3b8]">
             {state.phase === 'game_over'
               ? 'Partie terminée'
               : onlineSession
@@ -128,48 +137,44 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       </div>
 
-      {/* Zone 2: Online Room Badge (when online) OR Quiet Inline Influence Race Readout */}
-      {onlineSession && localOnlinePlayer ? (
-        <div className="flex items-center gap-2.5 rounded border border-[#14b8a6]/40 bg-[#0b1f2a]/90 px-2.5 py-1 text-xs min-w-0">
-          <Globe className="h-3.5 w-3.5 text-[#2dd4bf] shrink-0" aria-hidden="true" />
-          <span className="whitespace-nowrap text-[#cbd5e1]">
-            Salon :{' '}
-            <strong className="font-mono-num tracking-wider text-[#f3ead8]">
-              {onlineSession.roomCode}
-            </strong>
-          </span>
-          <span className="hidden md:inline text-[#14b8a6]/50" aria-hidden="true">
-            ·
-          </span>
-          <span className="hidden md:flex items-center gap-1.5 whitespace-nowrap text-[#cbd5e1] truncate">
-            <span>Vous jouez :</span>
-            <strong style={{ color: localOnlinePlayer.color }} className="truncate max-w-[140px]">
-              {localOnlinePlayer.name}
-            </strong>
-          </span>
-          {onCopyInviteLink && (
-            <button
-              type="button"
-              onClick={onCopyInviteLink}
-              title="Copier le lien d’invitation du salon"
-              className="ml-0.5 flex items-center gap-1 rounded border border-[#14b8a6]/45 bg-[#102b36] hover:bg-[#153a48] px-2 py-0.5 text-[11px] font-medium text-[#ccfbf1] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {linkCopied ? (
-                <>
-                  <Check className="h-3 w-3 text-[#34d399]" />
-                  <span>Lien copié</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3 w-3 text-[#2dd4bf]" />
-                  <span>Copier le lien</span>
-                </>
-              )}
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="hidden xl:flex items-center gap-3 text-xs text-[#cbd5e1] min-w-0 overflow-hidden">
+      {/* Zone 2: Always-visible Influence Race + Online Salon Badge (when online) */}
+      <div className="hidden md:flex items-center gap-2.5 min-w-0 overflow-hidden">
+        {onlineSession && localOnlinePlayer && (
+          <div className="flex items-center gap-2 rounded border border-[#14b8a6]/40 bg-[#0b1f2a]/90 px-2 py-0.5 text-xs min-w-0 shrink-0">
+            <Globe className="h-3.5 w-3.5 text-[#2dd4bf] shrink-0" aria-hidden="true" />
+            <span className="whitespace-nowrap text-[#cbd5e1]">
+              <strong className="font-mono-num tracking-wider text-[#f3ead8]">
+                {onlineSession.roomCode}
+              </strong>
+            </span>
+            {onCopyInviteLink && (
+              <button
+                type="button"
+                onClick={onCopyInviteLink}
+                title="Copier le lien d’invitation du salon"
+                className="flex items-center gap-1 rounded border border-[#14b8a6]/45 bg-[#102b36] hover:bg-[#153a48] px-1.5 py-0.5 text-[10.5px] font-medium text-[#ccfbf1] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {linkCopied ? (
+                  <>
+                    <Check className="h-3 w-3 text-[#34d399]" />
+                    <span>Copié</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3 w-3 text-[#2dd4bf]" />
+                    <span>Lien</span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+        )}
+
+        <div
+          aria-label="Score d’Influence des joueurs"
+          className="flex items-center gap-2 rounded border border-[#a1834f]/30 bg-[#0a101d] px-2.5 py-0.5 text-xs text-[#cbd5e1] min-w-0 overflow-hidden"
+        >
+          <Crown className="h-3.5 w-3.5 text-[#f59e0b] shrink-0" aria-hidden="true" />
           {state.playerOrder.map((pid, idx) => {
             const p = state.players[pid];
             const inf = countInfluenceOnMap(state, pid);
@@ -185,33 +190,53 @@ export const TopBar: React.FC<TopBarProps> = ({
                   className={`flex items-center gap-1.5 whitespace-nowrap ${
                     isTurn ? 'text-[#f3ead8] font-semibold' : 'text-[#94a3b8]'
                   }`}
-                  title={`${p.name} : Influence ${inf}/${MAX_INFLUENCE}, Or ${p.gold}/6, Lumineths ${p.lumineths}/7, Blessures ${p.wounds}/3`}
+                  title={`${p.name} : Influence ${inf}/${maxInfluence}, Or ${p.gold}/6, Lumineths ${p.lumineths}/7, Blessures ${p.wounds}/3`}
                 >
                   <span
                     className="inline-block h-2 w-2 rounded-[2px] shrink-0"
                     style={{ backgroundColor: p.color }}
                     aria-hidden="true"
                   />
-                  <span className="truncate max-w-[115px]">{p.name}</span>
-                  <span className="font-mono-num text-[#fef3c7]">
-                    {inf}/{MAX_INFLUENCE}
+                  <span className="truncate max-w-[96px] xl:max-w-[120px]">{p.name}</span>
+                  <span className="font-mono-num font-bold text-[#fef3c7]">
+                    {inf}/{maxInfluence}
                   </span>
                 </span>
               </React.Fragment>
             );
           })}
         </div>
-      )}
+      </div>
 
-      {/* Zone 3: Utility Controls */}
-      <div className="flex items-center gap-2 shrink-0">
+      {/* Zone 3: Utility Controls (Annuler right before Aides de jeu) */}
+      <div className="flex items-center gap-1.5 shrink-0">
+        <button
+          type="button"
+          disabled={!canUndo}
+          onClick={onUndo}
+          title={
+            canUndo
+              ? `Annuler la dernière action de ce tour (${undoCount} action${undoCount > 1 ? 's' : ''} annulable${undoCount > 1 ? 's' : ''} avant Fin de tour)`
+              : 'Aucune action à annuler sur ce tour'
+          }
+          className="flex items-center gap-1.5 rounded border border-[#a1834f]/40 bg-[#1a2234] px-2.5 py-1 text-xs font-medium text-[#f3ead8] hover:border-[#38bdf8] hover:bg-[#242e44] transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:border-[#a1834f]/40 disabled:hover:bg-[#1a2234]"
+        >
+          <Undo2 className="h-3.5 w-3.5 text-[#38bdf8]" />
+          <span>Annuler</span>
+          {canUndo && undoCount > 0 && (
+            <span className="font-mono-num text-[10px] rounded bg-[#0c2438] px-1 text-[#7dd3fc]">
+              {undoCount}
+            </span>
+          )}
+        </button>
+
         <button
           type="button"
           onClick={onOpenAid}
           className="flex items-center gap-1.5 rounded border border-[#a1834f]/40 bg-[#1a2234] px-2.5 py-1 text-xs font-medium text-[#f3ead8] hover:border-[#d97706] hover:bg-[#242e44] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <BookOpen className="h-3.5 w-3.5 text-[#d97706]" />
-          <span>Aide de jeu</span>
+          <span>Aides de jeu</span>
         </button>
 
         {/* Music Player Popover Control */}

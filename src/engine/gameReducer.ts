@@ -5,6 +5,11 @@ import {
   getEffectiveCardCost,
 } from '../data/cardCatalog';
 import {
+  buildShuffledEventDeck,
+  EVENT_INTERVAL_TURNS,
+  WORLD_EVENT_BY_ID,
+} from '../data/eventCatalog';
+import {
   ADJACENCY_BY_NODE,
   BALANCE_EFFECTS,
   MAP_EDGES,
@@ -45,7 +50,19 @@ export const STORAGE_KEY = 'kaelimnor_v3_save_v1';
 export const MAX_GOLD = 6;
 export const MAX_LUMINETH = 7;
 export const MAX_TURNS = 20;
+/** Legacy default constant (3-4 players). Always prefer `getMaxInfluence(state)` or `getMaxInfluenceForPlayerCount(n)` (9 at 2P, 7 at 3-4P). */
 export const MAX_INFLUENCE = 7;
+export const MAX_INFLUENCE_2P = 9;
+export const MAX_INFLUENCE_3P_4P = 7;
+
+export function getMaxInfluenceForPlayerCount(playerCount: number): number {
+  return playerCount <= 2 ? MAX_INFLUENCE_2P : MAX_INFLUENCE_3P_4P;
+}
+
+export function getMaxInfluence(state: Pick<GameState, 'playerOrder'>): number {
+  return getMaxInfluenceForPlayerCount(state.playerOrder?.length ?? 2);
+}
+
 export const INFLUENCE_COST_GOLD = 2;
 export const MIN_TURN_GOLD_INCOME = 2;
 export const MAX_WATCHTOWERS = 6;
@@ -56,6 +73,24 @@ export const HEAL_LUMINETH_COST = 2;
 export const EXPRESS_ANCHOR_COST_LUMINETH = 2;
 export const RECRUIT_WINGED_COST_GOLD = 1;
 export const RECRUIT_GROUND_COST_GOLD = 2;
+
+export function getEffectiveSurchargeGoldCost(state: GameState): number {
+  const evId = state.activeEvent?.id;
+  if (evId === 'ferveur_tactique') return Math.max(0, SURCHARGE_COST_GOLD - 1);
+  if (evId === 'peste_pourpre') return SURCHARGE_COST_GOLD + 1;
+  return SURCHARGE_COST_GOLD;
+}
+
+export function getEffectiveHealLuminethCost(state: GameState): number {
+  const evId = state.activeEvent?.id;
+  if (evId === 'treve_des_sanctuaires') return Math.max(1, HEAL_LUMINETH_COST - 1);
+  if (evId === 'peste_pourpre') return HEAL_LUMINETH_COST + 1;
+  return HEAL_LUMINETH_COST;
+}
+
+export function getHarvestLuminethAmount(state: GameState): number {
+  return state.activeEvent?.id === 'pluie_de_lumineths' ? 2 : 1;
+}
 
 let uidCounter = 100;
 function nextUid(prefix: string): string {
@@ -187,12 +222,16 @@ export function getMaxActionsThisTurn(state: GameState): number {
   return 3 + (state.bonusActionsThisTurn ?? 0);
 }
 
-/** Effective Gold cost of placing an Influence cube (2 Gold standard, reduced to 0 Gold by Charte d'Occupation) */
+/** Effective Gold cost of placing an Influence cube (2 Gold standard, reduced to 0 Gold by Charte d'Occupation, adjusted by World Events) */
 export function getEffectiveInfluenceCost(state: GameState, playerId: PlayerId): number {
   const player = state.players[playerId];
   if (!player) return INFLUENCE_COST_GOLD;
   const hasCharter = player.activeEffects.some((e) => e.defId === 'charte_d_occupation');
-  return hasCharter ? 0 : INFLUENCE_COST_GOLD;
+  let cost = hasCharter ? 0 : INFLUENCE_COST_GOLD;
+  const evId = state.activeEvent?.id;
+  if (evId === 'crise_des_comptoirs') cost += 1;
+  else if (evId === 'edict_de_colonisation') cost = Math.max(0, cost - 1);
+  return cost;
 }
 
 /**
@@ -236,8 +275,9 @@ export function getInfluenceBlockReason(
   if (!isNodeAnchoredForPlayer(state, playerId, nodeId)) {
     return 'Ancrage requis : attendez le tour suivant (ou jouez Saut d’Ancrage)';
   }
-  if (countInfluenceOnMap(state, playerId) >= MAX_INFLUENCE || player.influenceReserve <= 0) {
-    return `Tous vos ${MAX_INFLUENCE} cubes d’Influence sont déjà posés`;
+  const maxInf = getMaxInfluence(state);
+  if (countInfluenceOnMap(state, playerId) >= maxInf || player.influenceReserve <= 0) {
+    return `Tous vos ${maxInf} cubes d’Influence sont déjà posés`;
   }
   if ((state.actionsTakenThisTurn ?? 0) >= getMaxActionsThisTurn(state) || player.actionCubes < 1) {
     return '1 Action requise';
@@ -265,6 +305,7 @@ export function getUnanchoredOccupiedNodes(state: GameState, playerId: PlayerId)
 export function getInfluencePlaceableNodes(state: GameState, playerId: PlayerId): string[] {
   const player = state.players[playerId];
   const infCost = getEffectiveInfluenceCost(state, playerId);
+  const maxInf = getMaxInfluence(state);
   if (
     !player ||
     state.placedInfluenceThisTurn ||
@@ -272,7 +313,7 @@ export function getInfluencePlaceableNodes(state: GameState, playerId: PlayerId)
     player.actionCubes < 1 ||
     player.gold < infCost ||
     player.influenceReserve <= 0 ||
-    countInfluenceOnMap(state, playerId) >= MAX_INFLUENCE
+    countInfluenceOnMap(state, playerId) >= maxInf
   ) {
     return [];
   }
@@ -355,12 +396,7 @@ export function isValidGroupMove(
   const startNodeId = units[0].nodeId;
   if (units.some((u) => u.nodeId !== startNodeId)) return false;
 
-  // Strict max 3 engaged attack force per group/city
-  if (units.length > 1) {
-    const groupStrength = units.reduce((sum, u) => sum + getUnitEffectiveStrength(u), 0);
-    if (groupStrength > MAX_COMBAT_STRENGTH) return false;
-  }
-
+  // Any co-located movable units may march together; engaged combat strength remains strictly capped at MAX_COMBAT_STRENGTH (3) in combat.ts
   const reachable = computeGroupReachableNodes(state, units, boosted);
   return Boolean(reachable[targetNodeId]);
 }
@@ -378,7 +414,7 @@ export function isValidMove(
   );
 }
 
-/** Lumineth Overcharge 1: Boost a Move action (+2 PM: 4 -> 6 PM base) for 1 Lumineth */
+/** Lumineth Overcharge 1: Boost a Move action (+1 PM) for 1 Lumineth */
 export function canBoostMove(state: GameState, playerId: PlayerId): boolean {
   if (state.phase !== 'actions' || state.pendingPrompt) return false;
   if (state.activePlayer !== playerId) return false;
@@ -389,29 +425,31 @@ export function canBoostMove(state: GameState, playerId: PlayerId): boolean {
   );
 }
 
-/** Surcharge (+1 Action cube, 0 PA spent, max 1/turn): 3 Gold + 1 Lumineth */
+/** Surcharge (+1 Action cube, 0 PA spent, max 1/turn): 3 Gold + 1 Lumineth (event-adjusted) */
 export function canUseSurcharge(state: GameState, playerId: PlayerId): boolean {
   if (state.phase !== 'actions' || state.pendingPrompt) return false;
   if (state.activePlayer !== playerId) return false;
   const player = state.players[playerId];
+  const goldCost = getEffectiveSurchargeGoldCost(state);
   return Boolean(
     player &&
       !player.usedSurchargeThisTurn &&
-      player.gold >= SURCHARGE_COST_GOLD &&
+      player.gold >= goldCost &&
       player.lumineths >= SURCHARGE_COST_LUMINETH,
   );
 }
 
-/** Lumineth Overcharge 2: Direct Heal (-1 Wound) for 1 PA + 2 Lumineths */
+/** Lumineth Overcharge 2: Direct Heal (-1 Wound) for 1 PA + Lumineths (2 base, event-adjusted) */
 export function canHealWithLumineth(state: GameState, playerId: PlayerId): boolean {
   if (state.phase !== 'actions' || state.pendingPrompt) return false;
   if (state.activePlayer !== playerId) return false;
   if ((state.actionsTakenThisTurn ?? 0) >= getMaxActionsThisTurn(state)) return false;
   const player = state.players[playerId];
+  const healCost = getEffectiveHealLuminethCost(state);
   return Boolean(
     player &&
       player.actionCubes >= 1 &&
-      player.lumineths >= HEAL_LUMINETH_COST &&
+      player.lumineths >= healCost &&
       player.wounds > 0,
   );
 }
@@ -428,13 +466,14 @@ export function canExpressAnchor(
   if ((state.actionsTakenThisTurn ?? 0) >= getMaxActionsThisTurn(state)) return false;
   const player = state.players[playerId];
   const infCost = getEffectiveInfluenceCost(state, playerId);
+  const maxInf = getMaxInfluence(state);
   if (
     !player ||
     player.actionCubes < 1 ||
     player.gold < infCost ||
     player.lumineths < EXPRESS_ANCHOR_COST_LUMINETH ||
     player.influenceReserve <= 0 ||
-    countInfluenceOnMap(state, playerId) >= MAX_INFLUENCE
+    countInfluenceOnMap(state, playerId) >= maxInf
   ) {
     return false;
   }
@@ -472,12 +511,13 @@ export function canPlaceInfluence(
   if ((state.actionsTakenThisTurn ?? 0) >= getMaxActionsThisTurn(state)) return false;
   const player = state.players[playerId];
   const infCost = getEffectiveInfluenceCost(state, playerId);
+  const maxInf = getMaxInfluence(state);
   if (
     !player ||
     player.actionCubes < 1 ||
     player.gold < infCost ||
     player.influenceReserve <= 0 ||
-    countInfluenceOnMap(state, playerId) >= MAX_INFLUENCE
+    countInfluenceOnMap(state, playerId) >= maxInf
   ) {
     return false;
   }
@@ -491,14 +531,18 @@ export function canPlaceInfluence(
   );
 }
 
-/** Differentiated Kra'el Gold cost: Winged = 1 Gold, Ground = 2 Gold (0 Gold if Balance +3 or card deploy) */
+/** Differentiated Kra'el Gold cost: Winged = 1 Gold, Ground = 2 Gold (0 Gold if Balance +3 or card deploy; event-adjusted) */
 export function getRecruitGoldCost(
   state: GameState,
   unitType: UnitType,
   isCardDeploy = false,
 ): number {
   if (isCardDeploy || state.balance === 3) return 0;
-  return unitType === 'winged' ? RECRUIT_WINGED_COST_GOLD : RECRUIT_GROUND_COST_GOLD;
+  let cost = unitType === 'winged' ? RECRUIT_WINGED_COST_GOLD : RECRUIT_GROUND_COST_GOLD;
+  const evId = state.activeEvent?.id;
+  if (evId === 'mobilisation_generale') cost = Math.max(0, cost - 1);
+  else if (evId === 'penurie_d_armement') cost += 1;
+  return cost;
 }
 
 export function canDeployUnit(
@@ -571,7 +615,7 @@ export function canBuyCard(
   if (!deckCards || deckCards.length === 0) return false;
   const def = CARD_DEF_BY_ID[deckCards[0].defId];
   if (!def) return false;
-  const effCost = getEffectiveCardCost(def, state.balance);
+  const effCost = getEffectiveCardCost(def, state.balance, state.activeEvent?.id);
   return player.gold >= effCost.gold && player.lumineths >= effCost.lumineth;
 }
 
@@ -627,15 +671,16 @@ export function getEligibleWatchtowerNodes(
   return Array.from(sites).filter((nId) => !state.watchtowersByNode[nId]);
 }
 
-/** Verifies exact 18-cube conservation (7 Inf + 3 Act + 3 Wounds + 5 Units) & resource caps */
+/** Verifies exact cube conservation (9 Inf at 2P or 7 Inf at 3-4P + 3 Act + 3 Wounds + 5 Units) & resource caps */
 export function verifyPlayerInvariants(state: GameState, playerId: PlayerId): boolean {
   const p = state.players[playerId];
   if (!p) return false;
+  const maxInf = getMaxInfluence(state);
   const influenceOnMap = countInfluenceOnMap(state, playerId);
   const deployedUnits = state.units.filter((u) => u.owner === playerId).length;
   const maxActionCap = Math.max(3, getMaxActionsThisTurn(state));
   return (
-    p.influenceReserve + influenceOnMap === MAX_INFLUENCE &&
+    p.influenceReserve + influenceOnMap === maxInf &&
     p.unitReserve + deployedUnits === 5 &&
     p.actionCubes >= 0 &&
     p.actionCubes <= maxActionCap &&
@@ -790,7 +835,7 @@ export function createInitialGameState(
       gold: 2,
       lumineths: 1,
       actionCubes: 3,
-      influenceReserve: MAX_INFLUENCE,
+      influenceReserve: getMaxInfluenceForPlayerCount(playerCount),
       wounds: 0,
       unitReserve: 3,
       hand: [],
@@ -858,6 +903,9 @@ export function createInitialGameState(
     monolithEmpoweredNodes: {},
     arcadiaTruce: null,
     lastMoveByPlayer,
+    eventDeck: buildShuffledEventDeck(),
+    activeEvent: null,
+    eventHistory: [],
     selectedUnitId: null,
     selectedUnitIds: [],
     activeTool: 'select',
@@ -885,7 +933,7 @@ export function createInitialGameState(
     base,
     'system',
     'system',
-    `Nouvelle partie à ${playerCount} joueurs (${modeLabel}). Départs : ${spawnSummary}.`,
+    `Nouvelle partie à ${playerCount} joueurs (${modeLabel}). Objectif : ${getMaxInfluenceForPlayerCount(playerCount)} cubes d’Influence. Départs : ${spawnSummary}.`,
   );
 
   return base;
@@ -925,9 +973,10 @@ function buildVictoryInfo(
       ranked.length >= 2 && compare(ranked[0], ranked[1]) === 0 ? 'draw' : ranked[0];
   }
 
+  const maxInf = getMaxInfluence(state);
   const reasonLabel =
     reason === 'hegemony'
-      ? `Hégémonie territoriale (${MAX_INFLUENCE}e cube d’Influence posé)`
+      ? `Hégémonie territoriale (${maxInf}e cube d’Influence posé)`
       : reason === 'turn_limit'
         ? `Limite de ${MAX_TURNS} tours complets atteinte`
         : 'Épuisement de 2 des 3 pioches';
@@ -1216,7 +1265,7 @@ function resolveUnitArrival(
           [prevInfOwner]: {
             ...nextState.players[prevInfOwner],
             influenceReserve: Math.min(
-              MAX_INFLUENCE,
+              getMaxInfluence(nextState),
               nextState.players[prevInfOwner].influenceReserve + 1,
             ),
           },
@@ -1423,7 +1472,7 @@ function resolveUnitArrival(
           [enemyId]: {
             ...nextState.players[enemyId],
             influenceReserve: Math.min(
-              MAX_INFLUENCE,
+              getMaxInfluence(nextState),
               nextState.players[enemyId].influenceReserve + 1,
             ),
           },
@@ -1768,22 +1817,13 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
           ) {
             return state;
           }
-          const currentStr = currentUnits.reduce(
-            (sum, u) => sum + getUnitEffectiveStrength(u),
-            0,
-          );
-          const nextStr = currentStr + getUnitEffectiveStrength(unit);
-          if (nextStr <= MAX_COMBAT_STRENGTH) {
-            const nextIds = [...currentIds, unit.id];
-            return {
-              ...state,
-              selectedUnitId: nextIds[0],
-              selectedUnitIds: nextIds,
-              activeTool: 'move',
-            };
-          }
-          // Exceeds strict max 3 attack force per city group — keep existing selection
-          return state;
+          const nextIds = [...currentIds, unit.id];
+          return {
+            ...state,
+            selectedUnitId: nextIds[0],
+            selectedUnitIds: nextIds,
+            activeTool: 'move',
+          };
         }
       }
 
@@ -1808,15 +1848,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
         .sort((a, b) => getUnitEffectiveStrength(b) - getUnitEffectiveStrength(a));
       if (ownHere.length === 0) return state;
 
-      const picked: string[] = [];
-      let totalStr = 0;
-      for (const u of ownHere) {
-        const s = getUnitEffectiveStrength(u);
-        if (picked.length === 0 || totalStr + s <= MAX_COMBAT_STRENGTH) {
-          picked.push(u.id);
-          totalStr += s;
-        }
-      }
+      const picked = ownHere.map((u) => u.id);
       return {
         ...state,
         selectedUnitId: picked[0] ?? null,
@@ -1933,10 +1965,11 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
       };
 
       // Strictly count ONLY Influence cubes placed on map nodes (never reserve!)
+      const maxInf = getMaxInfluence(state);
       const placedOnMap = Object.values(nextInfluenceByNode).filter(
         (owner) => owner === player.id,
       ).length;
-      const nextReserve = Math.max(0, MAX_INFLUENCE - placedOnMap);
+      const nextReserve = Math.max(0, maxInf - placedOnMap);
 
       let nextEffects = player.activeEffects;
       if (usedCharter) {
@@ -1973,7 +2006,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
         ).length;
         updatedPlayers[prevOwner] = {
           ...updatedPlayers[prevOwner],
-          influenceReserve: Math.max(0, MAX_INFLUENCE - prevOwnerOnMap),
+          influenceReserve: Math.max(0, maxInf - prevOwnerOnMap),
         };
       }
 
@@ -1989,12 +2022,12 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
           state,
           player.id,
           'economy',
-          `${player.name} pose un cube d’Influence à ${NODE_BY_ID[action.nodeId]?.name} (-${effectiveCost} Or${usedCharter ? ' via Charte d’Occupation' : ''}${useExpress ? ` · -${EXPRESS_ANCHOR_COST_LUMINETH} Lum. Ancrage express` : ''} · ${placedOnMap}/${MAX_INFLUENCE}).`,
+          `${player.name} pose un cube d’Influence à ${NODE_BY_ID[action.nodeId]?.name} (-${effectiveCost} Or${usedCharter ? ' via Charte d’Occupation' : ''}${useExpress ? ` · -${EXPRESS_ANCHOR_COST_LUMINETH} Lum. Ancrage express` : ''} · ${placedOnMap}/${maxInf}).`,
         ),
       };
 
-      // End Condition 1: Territorial Hegemony — strictly 7 cubes PLACED ON MAP NODES
-      if (placedOnMap >= MAX_INFLUENCE) {
+      // End Condition 1: Territorial Hegemony — 9 cubes at 2P, 7 cubes at 3-4P PLACED ON MAP NODES
+      if (placedOnMap >= maxInf) {
         const victory = buildVictoryInfo(nextState, 'hegemony', player.id);
         nextState = {
           ...nextState,
@@ -2004,7 +2037,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
             nextState,
             player.id,
             'system',
-            `VICTOIRE IMMÉDIATE ! ${player.name} atteint l’Hégémonie territoriale avec ${MAX_INFLUENCE} cubes d’Influence posés sur la carte !`,
+            `VICTOIRE IMMÉDIATE ! ${player.name} atteint l’Hégémonie territoriale avec ${maxInf} cubes d’Influence posés sur la carte !`,
           ),
         };
       }
@@ -2015,6 +2048,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
     case 'USE_SURCHARGE': {
       if (!canUseSurcharge(state, state.activePlayer)) return state;
       const player = state.players[state.activePlayer];
+      const surchargeGoldCost = getEffectiveSurchargeGoldCost(state);
       const nextBonus = (state.bonusActionsThisTurn ?? 0) + 1;
       const nextCubes = player.actionCubes + 1;
 
@@ -2025,7 +2059,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
           ...state.players,
           [player.id]: {
             ...player,
-            gold: Math.max(0, player.gold - SURCHARGE_COST_GOLD),
+            gold: Math.max(0, player.gold - surchargeGoldCost),
             lumineths: Math.max(0, player.lumineths - SURCHARGE_COST_LUMINETH),
             actionCubes: nextCubes,
             usedSurchargeThisTurn: true,
@@ -2035,7 +2069,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
           state,
           player.id,
           'economy',
-          `${player.name} active Surcharge (-${SURCHARGE_COST_GOLD} Or, -${SURCHARGE_COST_LUMINETH} Lumineth) : +1 Action bonus ce tour (${nextCubes} PA).`,
+          `${player.name} active Surcharge (-${surchargeGoldCost} Or, -${SURCHARGE_COST_LUMINETH} Lumineth) : +1 Action bonus ce tour (${nextCubes} PA).`,
         ),
       };
     }
@@ -2043,6 +2077,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
     case 'HEAL_WOUND_LUMINETH': {
       if (!canHealWithLumineth(state, state.activePlayer)) return state;
       const player = state.players[state.activePlayer];
+      const healCost = getEffectiveHealLuminethCost(state);
       const nextWounds = Math.max(0, player.wounds - 1);
 
       return {
@@ -2055,7 +2090,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
           [player.id]: {
             ...player,
             actionCubes: Math.max(0, player.actionCubes - 1),
-            lumineths: Math.max(0, player.lumineths - HEAL_LUMINETH_COST),
+            lumineths: Math.max(0, player.lumineths - healCost),
             wounds: nextWounds,
           },
         },
@@ -2063,7 +2098,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
           state,
           player.id,
           'economy',
-          `${player.name} canalise ${HEAL_LUMINETH_COST} Lumineths pour soigner 1 Blessure (${nextWounds}/3).`,
+          `${player.name} canalise ${healCost} Lumineth${healCost > 1 ? 's' : ''} pour soigner 1 Blessure (${nextWounds}/3).`,
         ),
       };
     }
@@ -2076,11 +2111,12 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
         if (!canHarvestLumineth(state, state.activePlayer)) return state;
       }
       const player = state.players[state.activePlayer];
+      const lumGain = getHarvestLuminethAmount(state);
       const nextGold = isGold ? Math.min(MAX_GOLD, player.gold + 1) : player.gold;
-      const nextLum = isGold ? player.lumineths : Math.min(MAX_LUMINETH, player.lumineths + 1);
+      const nextLum = isGold ? player.lumineths : Math.min(MAX_LUMINETH, player.lumineths + lumGain);
       const label = isGold
         ? `+1 Or (${nextGold}/${MAX_GOLD})`
-        : `+1 Lumineth (${nextLum}/${MAX_LUMINETH})`;
+        : `+${nextLum - player.lumineths} Lumineth${nextLum - player.lumineths > 1 ? 's' : ''} (${nextLum}/${MAX_LUMINETH})`;
 
       return {
         ...state,
@@ -2195,7 +2231,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
       const deckCards = state.decks[action.deck];
       const topCard = deckCards[0];
       const def = CARD_DEF_BY_ID[topCard.defId];
-      const effCost = getEffectiveCardCost(def, state.balance);
+      const effCost = getEffectiveCardCost(def, state.balance, state.activeEvent?.id);
 
       const nextDecks: GameState['decks'] = {
         ...state.decks,
@@ -3392,6 +3428,63 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
         arcadiaTruce: nextArcadiaTruce,
       };
 
+      // Global Random Event trigger every 4 turns (Tours 4, 8, 12, 16, 20 — up to 5 per game)
+      if (isLastPlayerInRound && nextTurn % EVENT_INTERVAL_TURNS === 0 && nextTurn <= MAX_TURNS) {
+        const pool =
+          nextState.eventDeck && nextState.eventDeck.length > 0
+            ? [...nextState.eventDeck]
+            : buildShuffledEventDeck();
+        const eventId = pool.shift()!;
+        const evDef = WORLD_EVENT_BY_ID[eventId];
+        if (evDef) {
+          let evBalance = nextState.balance;
+          const evPlayers: Record<string, PlayerState> = { ...nextState.players };
+
+          if (eventId === 'tempete_d_ether') {
+            for (const pid of nextState.playerOrder) {
+              evPlayers[pid] = addResources(evPlayers[pid], 0, 1).player;
+            }
+          } else if (eventId === 'treve_des_sanctuaires') {
+            for (const pid of nextState.playerOrder) {
+              evPlayers[pid] = {
+                ...evPlayers[pid],
+                wounds: Math.max(0, evPlayers[pid].wounds - 1),
+              };
+            }
+          } else if (eventId === 'maree_arcanique') {
+            evBalance = clampBalance(evBalance - 2);
+          } else if (eventId === 'age_des_engrenages') {
+            evBalance = clampBalance(evBalance + 2);
+          } else if (eventId === 'convergence_astrale') {
+            evBalance = 0;
+          } else if (eventId === 'pluie_de_lumineths') {
+            for (const pid of nextState.playerOrder) {
+              evPlayers[pid] = addResources(evPlayers[pid], 0, 2).player;
+            }
+          } else if (eventId === 'famine_de_l_ocean_sombre') {
+            for (const pid of nextState.playerOrder) {
+              evPlayers[pid] = addResources(evPlayers[pid], 2, 0).player;
+            }
+          }
+
+          const newActiveEvent = { id: eventId, triggeredTurn: nextTurn };
+          nextState = {
+            ...nextState,
+            balance: evBalance,
+            players: evPlayers,
+            eventDeck: pool,
+            activeEvent: newActiveEvent,
+            eventHistory: [...(nextState.eventHistory ?? []), newActiveEvent],
+            log: addLog(
+              nextState,
+              'system',
+              'system',
+              `ÉVÈNEMENT MONDIAL (Tour ${nextTurn}) — « ${evDef.name} » : ${evDef.immediateEffect ? `${evDef.immediateEffect} ` : ''}${evDef.ongoingEffect}`,
+            ),
+          };
+        }
+      }
+
       // Phase 1 (Automatic Income, Maintenance & Sanctuary Anti-Death-Spiral) for the incoming player:
       const incomingRaw = nextState.players[nextPlayerId];
       // Expire incoming player's Technologie de Forgeron badge if their shield expired at turn start
@@ -3407,7 +3500,8 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
       const influenceIncome = countInfluenceOnMap(nextState, nextPlayerId);
       const baseGoldIncome = Math.max(MIN_TURN_GOLD_INCOME, influenceIncome);
       const balanceGoldBonus = nextState.balance === 1 ? 1 : 0;
-      const totalGoldGain = baseGoldIncome + balanceGoldBonus;
+      const eventGoldBonus = nextState.activeEvent?.id === 'age_d_or_marchand' ? 1 : 0;
+      const totalGoldGain = baseGoldIncome + balanceGoldBonus + eventGoldBonus;
 
       const res = addResources(incoming, totalGoldGain, 0);
       const updatedIncoming: PlayerState = {
@@ -3419,8 +3513,9 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
       const incomeParts: string[] = [];
       if (totalGoldGain > 0) {
         const minTag = influenceIncome < MIN_TURN_GOLD_INCOME ? ' (min. garanti)' : '';
-        const balTag = balanceGoldBonus > 0 ? ' (dont +1 Balance)' : '';
-        incomeParts.push(`+${res.goldAdded} Or${minTag}${balTag}`);
+        const balTag = balanceGoldBonus > 0 ? ' (+1 Balance)' : '';
+        const evTag = eventGoldBonus > 0 ? ' (+1 Évènement)' : '';
+        incomeParts.push(`+${res.goldAdded} Or${minTag}${balTag}${evTag}`);
       }
 
       nextState = {
@@ -3490,8 +3585,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
 /**
  * Public reducer wrapper:
  * - Strictly enforces the 3-action-per-turn cap (`actionsTakenThisTurn <= 3` and `actionCubes === 3 - actionsTakenThisTurn` for standard actions)
- * - Appends exact post-action telemetry to the Game Log after every AI action:
- *   `[Tour X | Actions restantes: Y | Or: Z | Influence posée: W/7]`
+ * - Appends exact post-action telemetry to the Game Log after every AI action
  */
 export function gameReducer(state: GameState, action: GameAction): GameState {
   const actorId = state.activePlayer;
@@ -3536,7 +3630,8 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
     const nextActor = nextState.players[actorId];
     if (prevActor?.isAI && nextActor && nextState.log.length > 0 && nextState.log[0].id !== prevLogTopId) {
       const infOnMap = countInfluenceOnMap(nextState, actorId);
-      const statusTag = ` [Tour ${nextState.turn} | Actions restantes: ${nextActor.actionCubes} | Or: ${nextActor.gold} | Influence posée: ${infOnMap}/${MAX_INFLUENCE}]`;
+      const maxInf = getMaxInfluence(nextState);
+      const statusTag = ` [Tour ${nextState.turn} | Actions restantes: ${nextActor.actionCubes} | Or: ${nextActor.gold} | Influence posée: ${infOnMap}/${maxInf}]`;
       const updatedLog = [...nextState.log];
       updatedLog[0] = {
         ...updatedLog[0],
@@ -3576,7 +3671,8 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
   // Append exact AI state snapshot to the game log after every completed AI action
   if (prevActor?.isAI && finalized.log.length > 0 && finalized.log[0].id !== prevLogTopId) {
     const infOnMap = countInfluenceOnMap(finalized, actorId);
-    const statusTag = ` [Tour ${finalized.turn} | Actions restantes: ${clampedCubes} | Or: ${nextActor.gold} | Influence posée: ${infOnMap}/${MAX_INFLUENCE}]`;
+    const maxInf = getMaxInfluence(finalized);
+    const statusTag = ` [Tour ${finalized.turn} | Actions restantes: ${clampedCubes} | Or: ${nextActor.gold} | Influence posée: ${infOnMap}/${maxInf}]`;
     const updatedLog = [...finalized.log];
     updatedLog[0] = {
       ...updatedLog[0],
@@ -3604,12 +3700,14 @@ export function normalizeGameState(raw: GameState | null | undefined): GameState
   if (!raw || !raw.players?.p1 || !raw.players?.p2 || !raw.decks) {
     return null;
   }
+  const playerOrder =
+    Array.isArray(raw.playerOrder) && raw.playerOrder.length >= 2
+      ? raw.playerOrder
+      : (['p1', 'p2'] as PlayerId[]);
+  const maxInf = getMaxInfluenceForPlayerCount(playerOrder.length);
   const parsed: GameState = {
     ...raw,
-    playerOrder:
-      Array.isArray(raw.playerOrder) && raw.playerOrder.length >= 2
-        ? raw.playerOrder
-        : ['p1', 'p2'],
+    playerOrder,
     aiDifficulty: raw.aiDifficulty ?? 'normal',
     actionsTakenThisTurn: typeof raw.actionsTakenThisTurn === 'number' ? raw.actionsTakenThisTurn : 0,
     bonusActionsThisTurn: typeof raw.bonusActionsThisTurn === 'number' ? raw.bonusActionsThisTurn : 0,
@@ -3627,6 +3725,9 @@ export function normalizeGameState(raw: GameState | null | undefined): GameState
     influenceByNode: raw.influenceByNode ?? {},
     watchtowersByNode: raw.watchtowersByNode ?? {},
     fragileTruceThisTurn: Boolean(raw.fragileTruceThisTurn),
+    eventDeck: Array.isArray(raw.eventDeck) ? raw.eventDeck : buildShuffledEventDeck(),
+    activeEvent: raw.activeEvent ?? null,
+    eventHistory: Array.isArray(raw.eventHistory) ? raw.eventHistory : [],
     selectedUnitId: raw.selectedUnitId ?? null,
     selectedUnitIds: Array.isArray(raw.selectedUnitIds)
       ? raw.selectedUnitIds
@@ -3659,7 +3760,7 @@ export function normalizeGameState(raw: GameState | null | undefined): GameState
         p.isAI && !p.aiPersonality ? pickRandomAIPersonalities(1)[0] : p.aiPersonality,
       hand: Array.isArray(p.hand) ? p.hand : [],
       activeEffects: Array.isArray(p.activeEffects) ? p.activeEffects : [],
-      influenceReserve: Math.max(0, MAX_INFLUENCE - onMap),
+      influenceReserve: Math.max(0, maxInf - onMap),
       usedSurchargeThisTurn: Boolean(p.usedSurchargeThisTurn),
     };
   }

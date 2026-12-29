@@ -229,6 +229,10 @@ export interface GameState {
   monolithEmpoweredNodes: Record<string, { owner: PlayerId; expiresOnPlayerTurn: PlayerId }>;
   arcadiaTruce: { caster: PlayerId; expiresOnPlayerTurn: PlayerId } | null;
   lastMoveByPlayer: Record<string, LastMoveRecord | null>;
+  /** Global Random Events (20-card pool, 1 triggered every 4 turns: Tours 4, 8, 12, 16, 20) */
+  eventDeck?: string[];
+  activeEvent?: { id: string; triggeredTurn: number } | null;
+  eventHistory?: { id: string; triggeredTurn: number }[];
   /** UI / interaction state stored cleanly for deterministic resolution */
   selectedUnitId: string | null;
   selectedUnitIds?: string[];

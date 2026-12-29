@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { CARD_DEF_BY_ID, DECK_META } from '../data/cardCatalog';
+import { EVENT_INTERVAL_TURNS, WORLD_EVENT_BY_ID } from '../data/eventCatalog';
 import { useCardZoom } from './CardZoomContext';
 import {
   ADJACENCY_BY_NODE,
@@ -48,11 +49,14 @@ import {
   GameAction,
   getDeployableNodes,
   getEligibleWatchtowerNodes,
+  getMaxInfluence,
+  getMaxInfluenceForPlayerCount,
   getRecruitGoldCost,
   getVanguardDeployableNodes,
   HEAL_LUMINETH_COST,
   INFLUENCE_COST_GOLD,
-  MAX_INFLUENCE,
+  MAX_INFLUENCE_2P,
+  MAX_INFLUENCE_3P_4P,
   MAX_TURNS,
   pickRandomAIPersonalities,
   RECRUIT_GROUND_COST_GOLD,
@@ -112,6 +116,8 @@ interface ModalsProps {
   hasSavedGame: boolean;
   showAidModal: boolean;
   onCloseAid: () => void;
+  eventOverlay?: { id: string; triggeredTurn: number } | null;
+  onCloseEventOverlay?: () => void;
   onResumeSaved: () => void;
   dispatch: React.Dispatch<GameAction>;
   onlineSession?: OnlineSessionInfo | null;
@@ -135,6 +141,8 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
   hasSavedGame,
   showAidModal,
   onCloseAid,
+  eventOverlay = null,
+  onCloseEventOverlay,
   onResumeSaved,
   dispatch,
   onlineSession = null,
@@ -153,6 +161,14 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
   onClearOnlineError,
 }) => {
   const { openCardZoom } = useCardZoom();
+  useEffect(() => {
+    if (!eventOverlay || !onCloseEventOverlay) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseEventOverlay();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [eventOverlay, onCloseEventOverlay]);
   // Setup Modal local fields
   const [mode, setMode] = useState<GameMode>(() =>
     initialRoomCode ? 'online_2p' : 'vs_ai',
@@ -372,7 +388,9 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
                 </p>
               </div>
               <div className="hidden sm:block text-right text-xs text-[#94a3b8]">
-                <div>{MAX_TURNS} tours · {MAX_INFLUENCE} Influence · 18 cubes · 90 cartes</div>
+                <div>
+                  {MAX_TURNS} tours · {getMaxInfluenceForPlayerCount(mode === 'online_2p' ? 2 : playerCount)} Influence · 90 cartes · 20 évènements
+                </div>
                 <div className="text-[#d97706] mt-0.5">Prototype Web V3</div>
               </div>
             </div>
@@ -846,13 +864,13 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
               <div>
                 <div className="font-display font-semibold text-[#e8d5a8]">3 Conditions de fin</div>
                 <p className="mt-1 text-[11px] text-[#94a3b8]">
-                  {MAX_INFLUENCE}e cube d’Influence ({INFLUENCE_COST_GOLD} Or + ancrage · max 1/tour), fin du {MAX_TURNS}e tour, ou 2 pioches épuisées. Revenu min. 2 Or + Sanctuaire.
+                  {MAX_INFLUENCE_2P} cubes d’Influence à 2J ({MAX_INFLUENCE_3P_4P} à 3–4J · {INFLUENCE_COST_GOLD} Or + ancrage · max 1/tour), fin du {MAX_TURNS}e tour, ou 2 pioches épuisées.
                 </p>
               </div>
               <div>
-                <div className="font-display font-semibold text-[#e8d5a8]">Surcharge & Lumineths</div>
+                <div className="font-display font-semibold text-[#e8d5a8]">Surcharge & Évènements</div>
                 <p className="mt-1 text-[11px] text-[#94a3b8]">
-                  Surcharge : +1 PA ({SURCHARGE_COST_GOLD} Or + {SURCHARGE_COST_LUMINETH} Lum., 1/tour). Boost +{BOOST_MOVE_BONUS_PM} PM (1 Lum.), Soin (1 PA + {HEAL_LUMINETH_COST} Lum.), Ancrage express (+{EXPRESS_ANCHOR_COST_LUMINETH} Lum.).
+                  Surcharge : +1 PA ({SURCHARGE_COST_GOLD} Or + {SURCHARGE_COST_LUMINETH} Lum., 1/tour). Évènement mondial aléatoire tous les {EVENT_INTERVAL_TURNS} tours (20 cartes).
                 </p>
               </div>
               <div>
@@ -904,6 +922,7 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
   // ================= 2. VICTORY / GAME OVER MODAL =================
   if (state.phase === 'game_over' && state.victory) {
     const v = state.victory;
+    const maxInf = getMaxInfluence(state);
     const winnerName =
       v.winner === 'draw' ? 'Égalité parfaite' : state.players[v.winner].name;
     const winnerColor =
@@ -943,7 +962,7 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
                   <td className="px-3 py-2 text-[#cbd5e1] font-sans">Cubes d’Influence sur la carte</td>
                   {state.playerOrder.map((pid) => (
                     <td key={pid} className="px-3 py-2 text-right font-bold text-[#f3ead8]">
-                      {v.scores[pid]?.influenceOnMap ?? 0} / {MAX_INFLUENCE}
+                      {v.scores[pid]?.influenceOnMap ?? 0} / {maxInf}
                     </td>
                   ))}
                 </tr>
@@ -979,9 +998,9 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
             <button
               type="button"
               onClick={() => dispatch({ type: 'NEW_GAME_SETUP' })}
-              className="rounded bg-[#d97706] hover:bg-[#b45309] px-5 py-2.5 text-sm font-bold text-[#1a0f04] transition-colors cursor-pointer"
+              className="rounded bg-[#d97706] hover:bg-[#b45309] px-5 py-2 text-sm font-bold text-[#1a0f04] transition-colors cursor-pointer"
             >
-              Nouvelle Partie
+              Nouvelle partie
             </button>
           </div>
         </div>
@@ -1020,19 +1039,16 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
 
           <div className="border-b border-[#38bdf8]/25 bg-[#0b1324] px-4 py-2 text-[11.5px] text-[#e2e8f0] flex flex-wrap items-center gap-x-4 gap-y-1">
             <span>
-              <strong className="text-[#38bdf8]">Déplacement :</strong> Sol {BASE_GROUND_MOVE_POINTS} PM · Ailé {BASE_WINGED_MOVE_POINTS} PM (+{BOOST_MOVE_BONUS_PM} PM pour 1 Lum. · 1 déplacement/unité/tour)
+              <strong className="text-[#fbbf24]">Victoire Influence :</strong> {MAX_INFLUENCE_2P} cubes à 2J · {MAX_INFLUENCE_3P_4P} cubes à 3–4J (max 1/tour)
+            </span>
+            <span>
+              <strong className="text-[#38bdf8]">Déplacement :</strong> Sol {BASE_GROUND_MOVE_POINTS} PM · Ailé {BASE_WINGED_MOVE_POINTS} PM (+{BOOST_MOVE_BONUS_PM} PM pour 1 Lum. · Shift+clic : grouper)
             </span>
             <span>
               <strong className="text-[#38bdf8]">Vol (Ailé) :</strong> -1 PM terrains · survole ennemis & Sables · Océan Sombre · Esquive aérienne
             </span>
             <span>
-              <strong className="text-[#fbbf24]">Surcharge (1/tour) :</strong> {SURCHARGE_COST_GOLD} Or + {SURCHARGE_COST_LUMINETH} Lum. (0 PA) → +1 Action
-            </span>
-            <span>
-              <strong className="text-[#38bdf8]">Lumineths :</strong> Soin -1 Blessure (1 PA · {HEAL_LUMINETH_COST} Lum.) · Ancrage express (+{EXPRESS_ANCHOR_COST_LUMINETH} Lum.)
-            </span>
-            <span>
-              <strong className="text-[#fbbf24]">Recrutement :</strong> Ailé {RECRUIT_WINGED_COST_GOLD} Or (F1) · Non ailé {RECRUIT_GROUND_COST_GOLD} Or (F2) · Mobilisation 1 tour
+              <strong className="text-[#fbbf24]">Évènements :</strong> 1 évènement aléatoire global tous les {EVENT_INTERVAL_TURNS} tours (Tours 4, 8, 12, 16, 20)
             </span>
           </div>
 
@@ -1071,6 +1087,110 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
         </div>
       </div>
     );
+  }
+
+  // ================= 3B. WORLD EVENT OVERLAY ANNOUNCEMENT MODAL =================
+  if (eventOverlay) {
+    const evDef = WORLD_EVENT_BY_ID[eventOverlay.id];
+    if (evDef) {
+      const eventNum = Math.min(5, Math.max(1, Math.round(eventOverlay.triggeredTurn / EVENT_INTERVAL_TURNS)));
+      return (
+        <div
+          onClick={() => onCloseEventOverlay?.()}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#040814]/82 p-4 backdrop-blur-md"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-lg overflow-hidden rounded-xl border-2 bg-[#0d1527] shadow-2xl"
+            style={{
+              borderColor: evDef.accentColor,
+              boxShadow: `0 0 42px ${evDef.accentColor}38, 0 24px 60px rgba(0,0,0,0.75)`,
+            }}
+          >
+            {/* Top decorative accent bar */}
+            <div
+              className="h-1.5 w-full"
+              style={{
+                background: `linear-gradient(90deg, transparent, ${evDef.accentColor}, transparent)`,
+              }}
+            />
+            <div className="p-6 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className="flex h-10 w-10 items-center justify-center rounded-lg border bg-[#091020] shrink-0"
+                    style={{ borderColor: `${evDef.accentColor}88` }}
+                  >
+                    <Sparkles className="h-5 w-5" style={{ color: evDef.accentColor }} />
+                  </div>
+                  <div>
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#e8d5a8]">
+                      Évènement Mondial · Tour {eventOverlay.triggeredTurn} ({eventNum}/5)
+                    </div>
+                    <h2
+                      className="font-display text-xl sm:text-2xl font-bold leading-tight"
+                      style={{ color: evDef.accentColor }}
+                    >
+                      {evDef.name}
+                    </h2>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onCloseEventOverlay?.()}
+                  aria-label="Fermer l’évènement"
+                  className="rounded p-1 text-[#94a3b8] hover:bg-[#1e293b] hover:text-white cursor-pointer"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <p className="text-xs sm:text-sm italic text-[#cbd5e1] border-l-2 pl-3" style={{ borderColor: `${evDef.accentColor}80` }}>
+                « {evDef.flavor} »
+              </p>
+
+              <div className="space-y-2.5">
+                {evDef.immediateEffect && (
+                  <div className="rounded-lg border border-[#fbbf24]/45 bg-[#1b1710] px-3.5 py-2.5 text-xs sm:text-sm text-[#fef3c7]">
+                    <div className="text-[10.5px] font-bold uppercase tracking-wider text-[#fbbf24] mb-0.5">
+                      Effet immédiat (appliqué)
+                    </div>
+                    <div>{evDef.immediateEffect}</div>
+                  </div>
+                )}
+
+                <div
+                  className="rounded-lg border bg-[#091020] px-3.5 py-3 text-xs sm:text-sm text-[#f3ead8]"
+                  style={{ borderColor: `${evDef.accentColor}66` }}
+                >
+                  <div
+                    className="text-[10.5px] font-bold uppercase tracking-wider mb-0.5"
+                    style={{ color: evDef.accentColor }}
+                  >
+                    Règle globale active ({EVENT_INTERVAL_TURNS} tours)
+                  </div>
+                  <div className="font-medium leading-relaxed">{evDef.ongoingEffect}</div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 pt-1">
+                <span className="text-[11px] text-[#94a3b8]">
+                  Cet évènement reste affiché en permanence dans l’interface.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onCloseEventOverlay?.()}
+                  className="rounded-md px-5 py-2 text-xs sm:text-sm font-bold text-[#090e1a] shadow-md transition-opacity hover:opacity-90 cursor-pointer shrink-0"
+                  style={{ backgroundColor: evDef.accentColor }}
+                >
+                  Compris
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
   }
 
   // ================= 4. PENDING GAMEPLAY PROMPTS =================

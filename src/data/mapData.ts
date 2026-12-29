@@ -497,7 +497,7 @@ export const MAP_EDGES: MapEdge[] = [
   { id: 'e_hel_usk', from: 'heliora', to: 'uskech', terrain: 'plain', curveOffset: { dx: 18, dy: 52 } },
   { id: 'e_usk_val', from: 'uskech', to: 'valdris', terrain: 'plain', curveOffset: { dx: 0, dy: 14 } },
   { id: 'e_val_sol', from: 'valdris', to: 'solivara', terrain: 'mountain', curveOffset: { dx: -24, dy: 6 } },
-  { id: 'e_sol_des', from: 'solivara', to: 'desert_meridional', terrain: 'mountain', curveOffset: { dx: 10, dy: 16 } },
+  { id: 'e_sol_des', from: 'solivara', to: 'desert_meridional', terrain: 'plain', curveOffset: { dx: 10, dy: 16 } },
   { id: 'e_sol_aer', from: 'solivara', to: 'aerenthia', terrain: 'plain', curveOffset: { dx: -28, dy: 10 } },
   { id: 'e_sol_sda', from: 'solivara', to: 'sadan', terrain: 'forest', curveOffset: { dx: -20, dy: 26 } },
   { id: 'e_des_aer', from: 'desert_meridional', to: 'aerenthia', terrain: 'mountain', curveOffset: { dx: 12, dy: -18 } },

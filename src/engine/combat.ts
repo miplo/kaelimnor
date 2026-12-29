@@ -171,6 +171,12 @@ export function calculateCombatPreview(
     atkBreakdown.push('Arsenal de Valdris (+1 · ignore Tours)');
   }
 
+  const activeEventId = state.activeEvent?.id;
+  if (activeEventId === 'fureur_des_armes') {
+    rawAtk += 1;
+    atkBreakdown.push('Évènement Fureur des Armes (+1 att.)');
+  }
+
   const atk = Math.min(MAX_COMBAT_STRENGTH, rawAtk);
   if (rawAtk > MAX_COMBAT_STRENGTH) {
     atkBreakdown.push(`Plafond strict (max ${MAX_COMBAT_STRENGTH})`);
@@ -209,6 +215,10 @@ export function calculateCombatPreview(
     rawDef += 1;
     defBreakdown.push('Balance +3 Parmiologie extrême (+1)');
   }
+  if (activeEventId === 'remparts_d_acier') {
+    rawDef += 1;
+    defBreakdown.push('Évènement Remparts d’Acier (+1 déf.)');
+  }
   if (hasForgeronCombatShield(state, defenderId)) {
     rawDef += 1;
     defBreakdown.push('Technologie de Forgeron (+1 déf.)');
@@ -220,7 +230,9 @@ export function calculateCombatPreview(
   }
 
   const hasWatchtower = state.watchtowersByNode[targetNodeId] === defenderId;
-  const watchtowerNeutralized = hasWatchtower && (state.balance === -3 || hasArsenal);
+  const eclipseWatchtower = activeEventId === 'eclipse_des_tours';
+  const watchtowerNeutralized =
+    hasWatchtower && (state.balance === -3 || hasArsenal || eclipseWatchtower);
   const watchtowerActive = hasWatchtower && !watchtowerNeutralized;
 
   if (watchtowerActive) {
@@ -230,7 +242,9 @@ export function calculateCombatPreview(
     defBreakdown.push(
       hasArsenal
         ? 'Tour de guet ignorée par Arsenal de Valdris (+0)'
-        : 'Tour de guet neutralisée par Balance -3 (+0)',
+        : eclipseWatchtower
+          ? 'Tour de guet neutralisée par Éclipse des Tours (+0)'
+          : 'Tour de guet neutralisée par Balance -3 (+0)',
     );
   }
 

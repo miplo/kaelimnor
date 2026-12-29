@@ -78,6 +78,29 @@ function applyRoomNamesToState(
   };
 }
 
+const REVERSIBLE_ACTIONS = new Set<GameAction['type']>([
+  'MOVE_UNIT',
+  'PLACE_INFLUENCE',
+  'USE_SURCHARGE',
+  'HEAL_WOUND_LUMINETH',
+  'HARVEST_RESOURCE',
+  'DEPLOY_UNIT',
+  'BUY_CARD',
+  'PLAY_CARD',
+  'RESOLVE_CARD_CHOICE',
+  'RESOLVE_BREACH',
+]);
+
+function sanitizeForUndo(s: GameState): GameState {
+  return {
+    ...s,
+    selectedUnitId: null,
+    selectedUnitIds: [],
+    activeTool: 'select',
+    pendingPrompt: null,
+  };
+}
+
 export default function App() {
   const [savedGame, setSavedGame] = useState(() => loadGameFromStorage());
   const [state, rawDispatch] = useReducer(gameReducer, undefined, () =>
@@ -86,6 +109,16 @@ export default function App() {
 
   const [soundOn, setSoundOn] = useState<boolean>(() => isSoundEnabled());
   const [showAidModal, setShowAidModal] = useState(false);
+
+  // Turn-scoped Undo history (cleared on End Turn / new game / turn change)
+  const [undoStack, setUndoStack] = useState<GameState[]>([]);
+  const undoStackRef = useRef<GameState[]>([]);
+  undoStackRef.current = undoStack;
+  const prePromptSnapshotRef = useRef<GameState | null>(null);
+
+  // Global World Event announcement overlay (auto-opened every 4 turns & inspectable anytime)
+  const [eventOverlay, setEventOverlay] = useState<{ id: string; triggeredTurn: number } | null>(null);
+  const seenEventKeyRef = useRef<string | null>(null);
 
   // Online Multiplayer State (isolated Firebase logic via src/services/onlineSync.ts)
   const [authUser, setAuthUser] = useState<SimpleAuthUser | null>(null);
@@ -111,6 +144,41 @@ export default function App() {
   const prevBalanceRef = useRef(state.balance);
   const prevPhaseRef = useRef(state.phase);
   const prevLogTopIdRef = useRef(state.log[0]?.id ?? '');
+
+  const clearUndoHistory = useCallback(() => {
+    undoStackRef.current = [];
+    prePromptSnapshotRef.current = null;
+    setUndoStack([]);
+  }, []);
+
+  // Auto-open World Event announcement overlay whenever a new 4-turn event triggers
+  useEffect(() => {
+    if (state.phase === 'setup') {
+      seenEventKeyRef.current = null;
+      setEventOverlay(null);
+      return;
+    }
+    if (!state.activeEvent) {
+      seenEventKeyRef.current = null;
+      return;
+    }
+    const key = `${state.activeEvent.triggeredTurn}:${state.activeEvent.id}`;
+    if (seenEventKeyRef.current !== key) {
+      seenEventKeyRef.current = key;
+      setEventOverlay(state.activeEvent);
+      sfx.balance();
+    }
+  }, [state.activeEvent, state.phase]);
+
+  // Clear undo history if active player or turn changes (e.g. after AI turn or opponent online turn)
+  const prevTurnOwnerKeyRef = useRef(`${state.turn}:${state.activePlayer}:${state.phase}`);
+  useEffect(() => {
+    const key = `${state.turn}:${state.activePlayer}:${state.phase}`;
+    if (prevTurnOwnerKeyRef.current !== key) {
+      prevTurnOwnerKeyRef.current = key;
+      clearUndoHistory();
+    }
+  }, [state.turn, state.activePlayer, state.phase, clearUndoHistory]);
 
   // Subscribe to Firebase Auth state once on mount
   useEffect(() => {
@@ -210,6 +278,7 @@ export default function App() {
         setOnlineSession(null);
         lastAppliedVersionRef.current = -1;
         setOnlineError('Le salon a été fermé par son créateur.');
+        clearUndoHistory();
         rawDispatch({ type: 'NEW_GAME_SETUP' });
       },
       () => {
@@ -222,7 +291,7 @@ export default function App() {
     return () => {
       unsubscribe();
     };
-  }, [subscribedRoomCode, subscribedRole, authUser]);
+  }, [subscribedRoomCode, subscribedRole, authUser, clearUndoHistory]);
 
   // Persist ONLY offline/local/AI games asynchronously in localStorage
   useEffect(() => {
@@ -284,6 +353,7 @@ export default function App() {
     lastAppliedVersionRef.current = -1;
     clearSessionRoom();
     syncRoomCodeInUrl(null);
+    clearUndoHistory();
     if (current && current.role === 'p1' && current.status === 'waiting') {
       try {
         await cancelWaitingOnlineRoom(current.roomCode);
@@ -291,17 +361,117 @@ export default function App() {
         // Ignore cleanup errors on exit
       }
     }
+  }, [clearUndoHistory]);
+
+  /** Helper to push a new state to Firestore in Online 2P mode */
+  const pushOptimisticOnlineState = useCallback((nextState: GameState) => {
+    const session = onlineSessionRef.current;
+    if (!session || nextState.mode !== 'online_2p') return;
+
+    const expectedVersion = session.version;
+    const optimisticVersion = expectedVersion + 1;
+    const optimisticStatus =
+      nextState.phase === 'game_over' ? 'finished' : session.status;
+    const nextSession: OnlineSessionInfo = {
+      ...session,
+      version: optimisticVersion,
+      status: optimisticStatus,
+    };
+    lastAppliedVersionRef.current = optimisticVersion;
+    onlineSessionRef.current = nextSession;
+    stateRef.current = nextState;
+    setOnlineSession(nextSession);
+    rawDispatch({ type: 'LOAD_SAVED_STATE', state: nextState });
+
+    const roomCode = session.roomCode;
+    pushQueueRef.current = pushQueueRef.current.then(async () => {
+      if (onlineSessionRef.current?.roomCode !== roomCode) return;
+      try {
+        const { version, status } = await pushOnlineGameState(
+          roomCode,
+          nextState,
+          expectedVersion,
+        );
+        if (onlineSessionRef.current?.roomCode !== roomCode) return;
+        lastAppliedVersionRef.current = Math.max(
+          lastAppliedVersionRef.current,
+          version,
+        );
+        setOnlineSession((prev) =>
+          prev && prev.roomCode === roomCode
+            ? { ...prev, version: Math.max(prev.version, version), status }
+            : prev,
+        );
+        setOnlineBannerNotice(null);
+      } catch (err: unknown) {
+        if (onlineSessionRef.current?.roomCode !== roomCode) return;
+        if (err instanceof OnlineRoomError && err.code === 'version_conflict') {
+          lastAppliedVersionRef.current = -1;
+          setOnlineBannerNotice(
+            'État mis à jour par l’adversaire — synchronisation en cours...',
+          );
+        } else {
+          setOnlineBannerNotice(
+            'Envoi de l’action interrompu — vérifiez votre connexion.',
+          );
+        }
+      }
+    });
   }, []);
 
+  /** Records a reversible pre-action snapshot onto the turn-scoped undoStack */
+  const recordUndoSnapshot = useCallback(
+    (action: GameAction, prevState: GameState, nextState: GameState) => {
+      if (action.type === 'END_TURN' || action.type === 'START_GAME' || action.type === 'NEW_GAME_SETUP') {
+        clearUndoHistory();
+        return;
+      }
+      if (action.type === 'CANCEL_PROMPT') {
+        prePromptSnapshotRef.current = null;
+        return;
+      }
+      if (action.type === 'OPEN_DEPLOY_PROMPT') {
+        prePromptSnapshotRef.current = sanitizeForUndo(prevState);
+        return;
+      }
+      if (
+        action.type === 'PLAY_CARD' &&
+        nextState.pendingPrompt?.type === 'card_choice' &&
+        !prevState.pendingPrompt
+      ) {
+        prePromptSnapshotRef.current = sanitizeForUndo(prevState);
+        return;
+      }
+      if (!REVERSIBLE_ACTIONS.has(action.type)) return;
+
+      // Multi-step interactive card resolution: wait until the card finishes before pushing the pre-card snapshot
+      if (
+        (action.type === 'RESOLVE_CARD_CHOICE' || action.type === 'DEPLOY_UNIT') &&
+        nextState.pendingPrompt &&
+        nextState.pendingPrompt.type !== 'breach_choice'
+      ) {
+        return;
+      }
+
+      const snapshot = prePromptSnapshotRef.current ?? sanitizeForUndo(prevState);
+      prePromptSnapshotRef.current = null;
+      const nextStack = [...undoStackRef.current, snapshot].slice(-20);
+      undoStackRef.current = nextStack;
+      setUndoStack(nextStack);
+    },
+    [clearUndoHistory],
+  );
+
   /**
-   * Online-aware game action dispatcher:
-   * - In Solo vs AI / Local Hotseat: forwards straight to rawDispatch (zero overhead).
+   * Online-aware & Undo-aware game action dispatcher:
+   * - Captures reversible pre-action snapshots for the current turn before End Turn.
    * - In Online 2P: enforces strict turn/prompt ownership, applies optimistic local update,
    *   and pushes `{ gameState, version + 1 }` to Firestore for every game-mutating action.
    */
   const dispatch = useCallback(
     (action: GameAction) => {
       if (action.type === 'NEW_GAME_SETUP') {
+        clearUndoHistory();
         if (onlineSessionRef.current) {
           void leaveOnlineRoom();
         }
@@ -311,14 +481,25 @@ export default function App() {
 
       const session = onlineSessionRef.current;
       const prevState = stateRef.current;
+
+      // Offline / Local Hotseat / Solo vs AI path
       if (!session || prevState.mode !== 'online_2p') {
-        rawDispatch(action);
+        const nextState = gameReducer(prevState, action);
+        if (nextState === prevState) return;
+        recordUndoSnapshot(action, prevState, nextState);
+        stateRef.current = nextState;
+        rawDispatch({ type: 'LOAD_SAVED_STATE', state: nextState });
         return;
       }
 
       // Local-only UI interactions (selection, tools, deploy dialog) never mutate Firestore
       if (LOCAL_ONLY_ACTIONS.has(action.type)) {
-        rawDispatch(action);
+        const nextState = gameReducer(prevState, action);
+        if (nextState !== prevState) {
+          recordUndoSnapshot(action, prevState, nextState);
+          stateRef.current = nextState;
+          rawDispatch({ type: 'LOAD_SAVED_STATE', state: nextState });
+        }
         return;
       }
 
@@ -338,63 +519,43 @@ export default function App() {
         nextState.pendingPrompt?.type === 'card_choice' &&
         !prevState.pendingPrompt
       ) {
+        recordUndoSnapshot(action, prevState, nextState);
+        stateRef.current = nextState;
         rawDispatch({ type: 'LOAD_SAVED_STATE', state: nextState });
         return;
       }
 
-      // Optimistic local apply + serialized authoritative Firestore transaction push
-      const expectedVersion = session.version;
-      const optimisticVersion = expectedVersion + 1;
-      const optimisticStatus =
-        nextState.phase === 'game_over' ? 'finished' : session.status;
-      const nextSession: OnlineSessionInfo = {
-        ...session,
-        version: optimisticVersion,
-        status: optimisticStatus,
-      };
-      lastAppliedVersionRef.current = optimisticVersion;
-      onlineSessionRef.current = nextSession;
-      stateRef.current = nextState;
-      setOnlineSession(nextSession);
-      rawDispatch({ type: 'LOAD_SAVED_STATE', state: nextState });
-
-      const roomCode = session.roomCode;
-      pushQueueRef.current = pushQueueRef.current.then(async () => {
-        if (onlineSessionRef.current?.roomCode !== roomCode) return;
-        try {
-          const { version, status } = await pushOnlineGameState(
-            roomCode,
-            nextState,
-            expectedVersion,
-          );
-          if (onlineSessionRef.current?.roomCode !== roomCode) return;
-          lastAppliedVersionRef.current = Math.max(
-            lastAppliedVersionRef.current,
-            version,
-          );
-          setOnlineSession((prev) =>
-            prev && prev.roomCode === roomCode
-              ? { ...prev, version: Math.max(prev.version, version), status }
-              : prev,
-          );
-          setOnlineBannerNotice(null);
-        } catch (err: unknown) {
-          if (onlineSessionRef.current?.roomCode !== roomCode) return;
-          if (err instanceof OnlineRoomError && err.code === 'version_conflict') {
-            lastAppliedVersionRef.current = -1;
-            setOnlineBannerNotice(
-              'État mis à jour par l’adversaire — synchronisation en cours...',
-            );
-          } else {
-            setOnlineBannerNotice(
-              'Envoi de l’action interrompu — vérifiez votre connexion.',
-            );
-          }
-        }
-      });
+      recordUndoSnapshot(action, prevState, nextState);
+      pushOptimisticOnlineState(nextState);
     },
-    [leaveOnlineRoom],
+    [clearUndoHistory, leaveOnlineRoom, pushOptimisticOnlineState, recordUndoSnapshot],
   );
+
+  const handleUndo = useCallback(() => {
+    const stack = undoStackRef.current;
+    const curState = stateRef.current;
+    if (stack.length === 0 || curState.phase !== 'actions') return;
+    if (curState.players[curState.activePlayer]?.isAI) return;
+
+    const session = onlineSessionRef.current;
+    if (session && curState.mode === 'online_2p') {
+      if (session.status !== 'playing' || curState.activePlayer !== session.role) return;
+    }
+
+    const previousSnapshot = stack[stack.length - 1];
+    const nextStack = stack.slice(0, -1);
+    undoStackRef.current = nextStack;
+    prePromptSnapshotRef.current = null;
+    setUndoStack(nextStack);
+    sfx.click();
+
+    if (session && curState.mode === 'online_2p') {
+      pushOptimisticOnlineState(previousSnapshot);
+    } else {
+      stateRef.current = previousSnapshot;
+      rawDispatch({ type: 'LOAD_SAVED_STATE', state: previousSnapshot });
+    }
+  }, [pushOptimisticOnlineState]);
 
   // ==================== ONLINE AUTH & ROOM HANDLERS ====================
 
@@ -499,6 +660,7 @@ export default function App() {
 
   const handleNewGame = () => {
     sfx.click();
+    clearUndoHistory();
     if (onlineSessionRef.current) {
       void leaveOnlineRoom();
     } else {
@@ -511,6 +673,7 @@ export default function App() {
   const handleResumeSaved = () => {
     if (!savedGame) return;
     sfx.click();
+    clearUndoHistory();
     rawDispatch({ type: 'LOAD_SAVED_STATE', state: savedGame });
   };
 
@@ -586,6 +749,29 @@ export default function App() {
   );
   const waitingOpponentName = state.players[effectiveController]?.name ?? 'l’adversaire';
 
+  const canUndo = Boolean(
+    undoStack.length > 0 &&
+      state.phase === 'actions' &&
+      !state.players[state.activePlayer]?.isAI &&
+      (!onlineSession ||
+        (onlineSession.status === 'playing' && state.activePlayer === onlineSession.role)),
+  );
+
+  // Support Ctrl+Z / Cmd+Z shortcut to undo the last action before End Turn
+  useEffect(() => {
+    if (!canUndo) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        e.preventDefault();
+        handleUndo();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [canUndo, handleUndo]);
+
   return (
     <CardZoomProvider>
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0b1120] text-[#f3ead8]">
@@ -593,6 +779,9 @@ export default function App() {
         state={state}
         soundOn={soundOn}
         onToggleSound={handleToggleSound}
+        canUndo={canUndo}
+        undoCount={undoStack.length}
+        onUndo={handleUndo}
         onOpenAid={() => {
           sfx.click();
           setShowAidModal(true);
@@ -636,7 +825,15 @@ export default function App() {
       {/* Primary Tabletop Stage: Left (Balance Axis + Full-Bleed Map) | Right (Large Command Board + Actions + Hand/Market/Journal) */}
       <main className="flex flex-1 min-h-0 flex-col lg:flex-row overflow-hidden">
         <div className="flex flex-1 min-w-0 min-h-0 flex-col overflow-hidden">
-          <BalanceAxisBanner state={state} />
+          <BalanceAxisBanner
+            state={state}
+            onInspectEvent={() => {
+              if (state.activeEvent) {
+                sfx.click();
+                setEventOverlay(state.activeEvent);
+              }
+            }}
+          />
           <KaelimnorMap
             state={state}
             onSelectUnit={handleSelectUnit}
@@ -670,6 +867,8 @@ export default function App() {
         hasSavedGame={Boolean(savedGame && savedGame.phase === 'actions')}
         showAidModal={showAidModal}
         onCloseAid={() => setShowAidModal(false)}
+        eventOverlay={eventOverlay}
+        onCloseEventOverlay={() => setEventOverlay(null)}
         onResumeSaved={handleResumeSaved}
         dispatch={dispatch}
         onlineSession={onlineSession}

@@ -2,7 +2,6 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   Crown,
   Eye,
-  Layers,
   Maximize2,
   Shield,
   Sparkles,
@@ -75,7 +74,6 @@ export const KaelimnorMap: React.FC<KaelimnorMapProps> = ({
   const [isDragging, setIsDragging] = useState(false);
   const dragStartRef = useRef({ x: 0, y: 0, panX: 0, panY: 0 });
 
-  const [mapStyle, setMapStyle] = useState<'illustrated' | 'tactical'>('illustrated');
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [showLegend, setShowLegend] = useState(false);
   const [moveBoostEnabled, setMoveBoostEnabled] = useState(false);
@@ -109,7 +107,7 @@ export const KaelimnorMap: React.FC<KaelimnorMapProps> = ({
     [selectedUnits],
   );
 
-  // Compute Dijkstra reachable nodes for the selected unit or co-located group (+2 PM when boosted with 1 Lumineth)
+  // Compute Dijkstra reachable nodes for the selected unit or co-located group (+1 PM when boosted with 1 Lumineth)
   const reachableMap = useMemo(() => {
     if (!canInteract || selectedUnits.length === 0 || activePlayer.actionCubes < 1) return {};
     return computeGroupReachableNodes(state, selectedUnits, effectiveMoveBoost);
@@ -121,7 +119,7 @@ export const KaelimnorMap: React.FC<KaelimnorMapProps> = ({
     return new Set(getInfluencePlaceableNodes(state, state.activePlayer));
   }, [canInteract, state]);
 
-  // Unanchored nodes eligible for Express Anchor (+2 Lumineths on top of 1 PA + 2 Or)
+  // Unanchored nodes eligible for Express Anchor (+2 Lumineths on top of 1 PA + Influence Gold cost)
   const expressAnchorableSet = useMemo(() => {
     if (!canInteract || state.activeTool !== 'influence') return new Set<string>();
     return new Set(getExpressAnchorableNodes(state, state.activePlayer));
@@ -189,7 +187,7 @@ export const KaelimnorMap: React.FC<KaelimnorMapProps> = ({
     setPan({ x: 0, y: 0 });
   };
 
-  const handleNodeClick = (nodeId: string) => {
+  const handleNodeClick = (nodeId: string, shiftKey = false) => {
     if (!canInteract) return;
 
     // If Place Influence tool is active: anchored click places directly; unanchored click proposes Express Anchor (+2 Lum.)
@@ -214,7 +212,7 @@ export const KaelimnorMap: React.FC<KaelimnorMapProps> = ({
       return;
     }
 
-    // Otherwise, cycle/select one of the active player's units on this node (prefer movable units first)
+    // Otherwise, select or Shift-group the active player's units on this node (prefer movable units first)
     const ownUnitsHere = (unitsByNode[nodeId] ?? []).filter(
       (u) => u.owner === state.activePlayer,
     );
@@ -223,6 +221,22 @@ export const KaelimnorMap: React.FC<KaelimnorMapProps> = ({
         (u) => !u.hasMovedThisTurn && !u.recruitedThisTurn,
       );
       const pool = movableHere.length > 0 ? movableHere : ownUnitsHere;
+
+      if (shiftKey && movableHere.length > 0) {
+        // Shift+click on a city node: if some units here are already selected, add the next unselected movable unit (or group all if starting fresh)
+        if (selectedUnit && selectedUnit.nodeId === nodeId) {
+          const nextUnselected = movableHere.find((u) => !selectedUnitIdSet.has(u.id));
+          if (nextUnselected) {
+            onSelectUnit(nextUnselected.id, true);
+          } else {
+            onSelectNodeGroup(nodeId);
+          }
+        } else {
+          onSelectNodeGroup(nodeId);
+        }
+        return;
+      }
+
       if (selectedUnit && selectedUnit.nodeId === nodeId && pool.length > 1) {
         const idx = pool.findIndex((u) => u.id === selectedUnit.id);
         const next = pool[(idx + 1) % pool.length];
@@ -269,7 +283,7 @@ export const KaelimnorMap: React.FC<KaelimnorMapProps> = ({
         isDragging ? 'cursor-grabbing' : 'cursor-grab'
       }`}
     >
-      {/* Interactive Full-Area Board (GPU-composited raster backdrop + crisp transparent SVG overlay) */}
+      {/* Interactive Full-Area Board (GPU-composited illustrated backdrop + crisp transparent SVG overlay) */}
       <div
         className="flex h-full w-full items-center justify-center will-change-transform"
         style={{
@@ -285,100 +299,23 @@ export const KaelimnorMap: React.FC<KaelimnorMapProps> = ({
             height: `min(100cqh, calc(100cqw * ${MAP_HEIGHT} / ${MAP_WIDTH}))`,
           }}
         >
-          {mapStyle === 'illustrated' && (
-            <>
-              <img
-                src={OFFICIAL_ASSETS.mapImage}
-                alt="Carte de Kaelimnor"
-                draggable={false}
-                decoding="async"
-                className="pointer-events-none absolute inset-0 h-full w-full object-cover select-none"
-              />
-              <div
-                className="pointer-events-none absolute inset-0 bg-[#080d19]/22"
-                aria-hidden="true"
-              />
-            </>
-          )}
+          <img
+            src={OFFICIAL_ASSETS.mapImage}
+            alt="Carte de Kaelimnor"
+            draggable={false}
+            decoding="async"
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover select-none"
+          />
+          <div
+            className="pointer-events-none absolute inset-0 bg-[#080d19]/22"
+            aria-hidden="true"
+          />
 
           <svg
             viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`}
             className="relative z-10 h-full w-full"
             preserveAspectRatio="xMidYMid meet"
           >
-            <defs>
-              <radialGradient id="darkOceanGrad" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stopColor="#020617" />
-                <stop offset="55%" stopColor="#0c2a44" />
-                <stop offset="100%" stopColor="#164e63" stopOpacity="0.85" />
-              </radialGradient>
-            </defs>
-
-            {/* Tactical Cartography Background (only rendered in tactical mode) */}
-            {mapStyle === 'tactical' && (
-              <g>
-              {/* Clean Tactical Cartography Background */}
-              <rect x={0} y={0} width={MAP_WIDTH} height={MAP_HEIGHT} fill="#111a2b" />
-              {/* Stylized Continent Landmass Silhouette */}
-              <path
-                d="M 160 110 C 380 40, 860 35, 1180 120 C 1320 220, 1350 470, 1270 670 C 1310 830, 1240 940, 1080 940 C 890 970, 560 980, 320 920 C 190 850, 210 660, 290 540 C 210 420, 130 280, 160 110 Z"
-                fill="#1d2635"
-                stroke="#a1834f"
-                strokeOpacity="0.35"
-                strokeWidth="2.5"
-              />
-              {/* Îles de la Dent Island */}
-              <ellipse
-                cx={184}
-                cy={500}
-                rx={76}
-                ry={86}
-                fill="#1f2a3a"
-                stroke="#a1834f"
-                strokeOpacity="0.4"
-                strokeWidth="2"
-              />
-              {/* Central Impassable Océan Sombre */}
-              <circle
-                cx={700}
-                cy={512}
-                r={156}
-                fill="url(#darkOceanGrad)"
-                stroke="#38bdf8"
-                strokeOpacity="0.35"
-                strokeWidth="2"
-              />
-              <text
-                x={700}
-                y={516}
-                textAnchor="middle"
-                fill="#7dd3fc"
-                fillOpacity="0.7"
-                fontSize="18"
-                fontFamily="Cinzel, serif"
-                letterSpacing="2"
-              >
-                OCÉAN SOMBRE
-              </text>
-              <text
-                x={700}
-                y={538}
-                textAnchor="middle"
-                fill="#94a3b8"
-                fontSize="11"
-              >
-                Infranchissable
-              </text>
-              {/* Sea Labels */}
-              <text x={1060} y={96} fill="#60a5fa" fillOpacity="0.55" fontSize="16" fontFamily="Cinzel, serif">
-                Mer Askurienne
-              </text>
-              <text x={1030} y={945} fill="#60a5fa" fillOpacity="0.55" fontSize="16" fontFamily="Cinzel, serif">
-                Mer Wavelienne
-              </text>
-            </g>
-          )}
-
           {/* Graph Edges (Terrain-coded segments + V3 Sables Mouvants road blockages) */}
           <g>
             {MAP_EDGES.map((edge) => {
@@ -395,8 +332,8 @@ export const KaelimnorMap: React.FC<KaelimnorMapProps> = ({
                     d={d}
                     fill="none"
                     stroke="#090e1a"
-                    strokeWidth={isHighlighted ? 9 : isBlocked ? 8 : mapStyle === 'tactical' ? 6 : 5.5}
-                    strokeOpacity={isHighlighted || isBlocked ? 0.92 : mapStyle === 'tactical' ? 0.85 : 0.6}
+                    strokeWidth={isHighlighted ? 9 : isBlocked ? 8 : 5.5}
+                    strokeOpacity={isHighlighted || isBlocked ? 0.92 : 0.65}
                     strokeLinecap="round"
                   />
                   {/* Terrain-colored route segment */}
@@ -404,8 +341,8 @@ export const KaelimnorMap: React.FC<KaelimnorMapProps> = ({
                     d={d}
                     fill="none"
                     stroke={isBlocked ? '#f43f5e' : isHighlighted ? '#fde047' : meta.color}
-                    strokeWidth={isHighlighted ? 5.5 : isBlocked ? 4.5 : mapStyle === 'tactical' ? 3.8 : 3.2}
-                    strokeOpacity={isHighlighted || isBlocked ? 1 : mapStyle === 'tactical' ? 0.95 : 0.88}
+                    strokeWidth={isHighlighted ? 5.5 : isBlocked ? 4.5 : 3.2}
+                    strokeOpacity={isHighlighted || isBlocked ? 1 : 0.9}
                     strokeDasharray={isBlocked ? '8 6' : isHighlighted ? undefined : meta.dashArray}
                     strokeLinecap="round"
                   />
@@ -564,7 +501,7 @@ export const KaelimnorMap: React.FC<KaelimnorMapProps> = ({
                   className="cursor-pointer"
                   onMouseEnter={() => setHoveredNodeId(node.id)}
                   onMouseLeave={() => setHoveredNodeId(null)}
-                  onClick={() => handleNodeClick(node.id)}
+                  onClick={(e) => handleNodeClick(node.id, e.shiftKey)}
                 >
                   {/* Reachable Dijkstra Pulse Ring */}
                   {reach && (
@@ -739,7 +676,11 @@ export const KaelimnorMap: React.FC<KaelimnorMapProps> = ({
                         width={18}
                         height={18}
                         rx={3}
-                        fill={state.balance === -3 ? '#475569' : '#d97706'}
+                        fill={
+                          state.balance === -3 || state.activeEvent?.id === 'eclipse_des_tours'
+                            ? '#475569'
+                            : '#d97706'
+                        }
                         stroke="#090e1a"
                         strokeWidth={2}
                       />
@@ -748,7 +689,7 @@ export const KaelimnorMap: React.FC<KaelimnorMapProps> = ({
                         d="M -4 5 L -4 -2 L -5 -2 L -5 -5 L -2.5 -5 L -2.5 -3.5 L -1 -3.5 L -1 -5 L 1 -5 L 1 -3.5 L 2.5 -3.5 L 2.5 -5 L 5 -5 L 5 -2 L 4 -2 L 4 5 Z"
                         fill="#090e1a"
                       />
-                      {state.balance === -3 && (
+                      {(state.balance === -3 || state.activeEvent?.id === 'eclipse_des_tours') && (
                         <line x1={-7} y1={-7} x2={7} y2={7} stroke="#38bdf8" strokeWidth={2} />
                       )}
                     </g>
@@ -1097,9 +1038,7 @@ export const KaelimnorMap: React.FC<KaelimnorMapProps> = ({
                     const isPicked = selectedUnitIdSet.has(u.id);
                     const uStr = getUnitEffectiveStrength(u);
                     const uLocked = Boolean(u.hasMovedThisTurn || u.recruitedThisTurn);
-                    const wouldExceedCap =
-                      !isPicked && selectedGroupStrength + uStr > MAX_COMBAT_STRENGTH;
-                    const disabledChip = uLocked || wouldExceedCap || isSelectedMoveLocked;
+                    const disabledChip = uLocked || isSelectedMoveLocked;
                     return (
                       <button
                         key={u.id}
@@ -1111,11 +1050,9 @@ export const KaelimnorMap: React.FC<KaelimnorMapProps> = ({
                             ? 'En mobilisation ce tour (recrutée ce tour : ne peut ni se déplacer ni attaquer)'
                             : u.hasMovedThisTurn
                               ? 'Déjà déplacée ce tour (1 déplacement max / unité / tour)'
-                              : wouldExceedCap
-                                ? `Plafond strict de Force ${MAX_COMBAT_STRENGTH} par groupe atteint`
-                                : isPicked
-                                  ? 'Retirer du groupe'
-                                  : 'Ajouter au déplacement groupé'
+                              : isPicked
+                                ? 'Retirer du groupe (ou Shift+clic sur la carte)'
+                                : 'Ajouter au déplacement groupé (ou Shift+clic sur la carte)'
                         }
                         className={`flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                           isPicked && !uLocked
@@ -1146,11 +1083,11 @@ export const KaelimnorMap: React.FC<KaelimnorMapProps> = ({
                     title={
                       coLocatedMovableCount < 2
                         ? 'Au moins 2 unités disponibles (non déplacées / non mobilisées) requises pour grouper'
-                        : `Grouper les unités mobiles (max Force ${MAX_COMBAT_STRENGTH})`
+                        : 'Grouper toutes les unités disponibles sur cette cité (Shift+clic)'
                     }
                     className="ml-auto rounded border border-[#38bdf8]/45 bg-[#0c4a6e]/40 hover:bg-[#0c4a6e]/70 px-2 py-0.5 text-[11px] font-medium text-[#bae6fd] transition-colors whitespace-nowrap cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
                   >
-                    Grouper (max {MAX_COMBAT_STRENGTH})
+                    Tout grouper (Shift+clic)
                   </button>
                 </div>
               )}
@@ -1368,17 +1305,7 @@ export const KaelimnorMap: React.FC<KaelimnorMapProps> = ({
 
       {/* Map Viewport Controls (top-right of map) */}
       <div className="absolute right-3 top-3 z-20 flex flex-col gap-1.5">
-        <div className="flex items-center gap-1 rounded-md border border-[#a1834f]/35 bg-[#0f172a]/90 p-1 backdrop-blur-sm">
-          <button
-            type="button"
-            onClick={() => setMapStyle(mapStyle === 'illustrated' ? 'tactical' : 'illustrated')}
-            title="Basculer entre carte illustrée et vue tactique"
-            className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] font-medium text-[#f3ead8] hover:bg-[#1e293b] transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Layers className="h-3.5 w-3.5 text-[#d97706]" />
-            <span>{mapStyle === 'illustrated' ? 'Carte illustrée' : 'Vue tactique'}</span>
-          </button>
-          <span className="h-4 w-px bg-[#a1834f]/30" />
+        <div className="flex items-center justify-end gap-1 rounded-md border border-[#a1834f]/35 bg-[#0f172a]/90 p-1 backdrop-blur-sm">
           <button
             type="button"
             onClick={() => setShowLegend((v) => !v)}

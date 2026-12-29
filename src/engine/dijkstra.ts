@@ -31,6 +31,12 @@ export function getUnitMovementBudget(
     // Arcanie extrême: Kra'els ailés +1 PM supplémentaire
     pm += 1;
   }
+  const evId = state.activeEvent?.id;
+  if (evId === 'courants_ascendants' && unit.type === 'winged') {
+    pm += 1;
+  } else if (evId === 'routes_imperiales' && unit.type === 'ground') {
+    pm += 1;
+  }
   return pm;
 }
 
@@ -90,6 +96,14 @@ export function getEdgeMovementCost(
       (Boolean(unit.canUseAirAndTerrain) &&
         (edge.terrain === 'forest' || edge.terrain === 'mountain'));
     cost = ignoresForestMountain ? Math.max(1, base - 1) : base;
+  }
+
+  // Global Event: Brume de Givregarde (+1 PM on Forest and Mountain)
+  if (
+    state.activeEvent?.id === 'brume_d_hiver' &&
+    (edge.terrain === 'forest' || edge.terrain === 'mountain')
+  ) {
+    cost += 1;
   }
 
   // Les Couloirs du Temps turbulence: +1 PM malus for winged Kra'els

@@ -20,7 +20,7 @@ import {
   countEmptyDecks,
   countInfluenceOnMap,
   countWatchtowersOnMap,
-  MAX_INFLUENCE,
+  getMaxInfluence,
   MAX_TURNS,
 } from '../engine/gameReducer';
 import { DeckType, GameState, PlayerId } from '../types/game';
@@ -38,6 +38,7 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({ state, onBuyCard }) => {
 
   const activePlayer = state.players[state.activePlayer];
   const opponentIds: PlayerId[] = state.playerOrder.filter((id) => id !== state.activePlayer);
+  const maxInf = getMaxInfluence(state);
 
   const canAct =
     state.phase === 'actions' && !activePlayer.isAI && !state.pendingPrompt;
@@ -129,7 +130,7 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({ state, onBuyCard }) => {
                 <div className="flex items-center justify-between text-[11px] text-[#cbd5e1] font-mono-num">
                   <span title="Cubes d’Influence posés">
                     <Crown className="inline h-3 w-3 text-[#d97706] mr-0.5" />
-                    {countInfluenceOnMap(state, oppId)}/{MAX_INFLUENCE}
+                    {countInfluenceOnMap(state, oppId)}/{maxInf}
                   </span>
                   <span title="Or en réserve">
                     <Coins className="inline h-3 w-3 text-[#fbbf24] mr-0.5" />
@@ -206,7 +207,9 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({ state, onBuyCard }) => {
             const deckCards = state.decks[deckKey];
             const topCard = deckCards[0];
             const def = topCard ? CARD_DEF_BY_ID[topCard.defId] : null;
-            const effCost = def ? getEffectiveCardCost(def, state.balance) : null;
+            const effCost = def
+              ? getEffectiveCardCost(def, state.balance, state.activeEvent?.id)
+              : null;
             const isScryLocked = Boolean(state.scryLockedDecks?.[deckKey]);
 
             const canAfford =

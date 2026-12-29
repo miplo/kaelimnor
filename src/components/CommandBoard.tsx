@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import {
   ArrowRight,
+  Coins,
+  Crown,
+  Gem,
   HeartPulse,
   Layers,
   ScrollText,
@@ -29,10 +32,15 @@ import {
   countInfluenceOnMap,
   countWatchtowersOnMap,
   EXPRESS_ANCHOR_COST_LUMINETH,
+  getEffectiveHealLuminethCost,
   getEffectiveInfluenceCost,
+  getEffectiveSurchargeGoldCost,
   getExpressAnchorableNodes,
+  getHarvestLuminethAmount,
   getInfluencePlaceableNodes,
   getMaxActionsThisTurn,
+  getMaxInfluence,
+  getRecruitGoldCost,
   getUnanchoredOccupiedNodes,
   getUnitMoveBlockReason,
   hasCoastalPresence,
@@ -40,14 +48,9 @@ import {
   hasDesertControl,
   hasEnemyFreeSupplyLine,
   hasWestControl,
-  HEAL_LUMINETH_COST,
   MAX_GOLD,
-  MAX_INFLUENCE,
   MAX_LUMINETH,
   MAX_TURNS,
-  RECRUIT_GROUND_COST_GOLD,
-  RECRUIT_WINGED_COST_GOLD,
-  SURCHARGE_COST_GOLD,
   SURCHARGE_COST_LUMINETH,
 } from '../engine/gameReducer';
 import { DeckType, GameState, PlayerId } from '../types/game';
@@ -117,12 +120,20 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
   const canAct =
     state.phase === 'actions' && !player.isAI && !state.pendingPrompt && isLocalTurn;
 
+  const maxInfluence = getMaxInfluence(state);
+  const totalCubeCount = maxInfluence + 11; // 3 Act + 3 Wounds + 5 Units + (9 or 7) Inf
   const influenceOnMap = countInfluenceOnMap(state, player.id);
   const deployedUnits = state.units.filter((u) => u.owner === player.id);
   const emptyDecks = countEmptyDecks(state.decks);
 
   const maxActions = getMaxActionsThisTurn(state);
   const effectiveInfCost = getEffectiveInfluenceCost(state, player.id);
+  const effectiveSurchargeGold = getEffectiveSurchargeGoldCost(state);
+  const effectiveHealLum = getEffectiveHealLuminethCost(state);
+  const harvestLumYield = getHarvestLuminethAmount(state);
+  const recruitWingedCost = getRecruitGoldCost(state, 'winged', false);
+  const recruitGroundCost = getRecruitGoldCost(state, 'ground', false);
+
   const eligibleInfluenceNodes = getInfluencePlaceableNodes(state, player.id);
   const expressAnchorableNodes = getExpressAnchorableNodes(state, player.id);
   const unanchoredOccupiedNodes = getUnanchoredOccupiedNodes(state, player.id);
@@ -137,7 +148,7 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
     (state.actionsTakenThisTurn ?? 0) < maxActions &&
     player.gold >= effectiveInfCost &&
     player.influenceReserve > 0 &&
-    influenceOnMap < MAX_INFLUENCE &&
+    influenceOnMap < maxInfluence &&
     eligibleInfluenceNodes.length === 0 &&
     expressAnchorableNodes.length === 0 &&
     unanchoredOccupiedNodes.length > 0;
@@ -156,40 +167,40 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
               ? '1 PA requis'
               : `Aucune cité éligible (1 PA + ${effectiveInfCost} Or ; +${EXPRESS_ANCHOR_COST_LUMINETH} Lum. pour Ancrage express)`;
 
-  const deployFree = state.balance === 3;
+  const deployFree = recruitWingedCost === 0 && recruitGroundCost === 0;
   const canDeploy =
     canAct &&
     (canRecruitWinged(state, player.id) || canRecruitUnwinged(state, player.id));
   const deployButtonTitle = deployFree
-    ? 'Recruter un Kra’el ailé (Force 1) ou non ailé (Force 2) — Gratuit (Balance +3) · mobilisation 1 tour'
-    : `Recruter un Kra’el : Ailé (1 PA · ${RECRUIT_WINGED_COST_GOLD} Or, Force 1) ou Non ailé (1 PA · ${RECRUIT_GROUND_COST_GOLD} Or, Force 2) · mobilisation 1 tour`;
+    ? 'Recruter un Kra’el ailé (Force 1) ou non ailé (Force 2) — Gratuit · mobilisation 1 tour'
+    : `Recruter un Kra’el : Ailé (1 PA · ${recruitWingedCost} Or, Force 1) ou Non ailé (1 PA · ${recruitGroundCost} Or, Force 2) · mobilisation 1 tour`;
 
-  // Action 6 (Livret V2) : Récolter des ressources (+1 Or max 6 / +1 Lumineth max 7)
+  // Action 6 (Livret V2) : Récolter des ressources (+1 Or max 6 / +1 ou +2 Lumineths max 7)
   const canHarvestGoldNow = canAct && canHarvestGold(state, player.id);
   const canHarvestLumNow = canAct && canHarvestLumineth(state, player.id);
 
-  // Surcharge (+1 PA bonus, 0 PA, max 1/tour : 3 Or + 1 Lumineth)
+  // Surcharge (+1 PA bonus, 0 PA, max 1/tour)
   const canSurchargeNow = canAct && canUseSurcharge(state, player.id);
   const surchargeTitle = canSurchargeNow
-    ? `Surcharge : dépenser ${SURCHARGE_COST_GOLD} Or + ${SURCHARGE_COST_LUMINETH} Lumineth (0 PA) pour gagner +1 Action bonus (max 1/tour)`
+    ? `Surcharge : dépenser ${effectiveSurchargeGold} Or + ${SURCHARGE_COST_LUMINETH} Lumineth (0 PA) pour gagner +1 Action bonus (max 1/tour)`
     : player.usedSurchargeThisTurn
       ? 'Surcharge déjà utilisée ce tour (limite stricte : 1 fois par tour)'
-      : player.gold < SURCHARGE_COST_GOLD && player.lumineths < SURCHARGE_COST_LUMINETH
-        ? `${SURCHARGE_COST_GOLD} Or et ${SURCHARGE_COST_LUMINETH} Lumineth requis`
-        : player.gold < SURCHARGE_COST_GOLD
-          ? `${SURCHARGE_COST_GOLD} Or requis (${player.gold}/${MAX_GOLD} Or)`
+      : player.gold < effectiveSurchargeGold && player.lumineths < SURCHARGE_COST_LUMINETH
+        ? `${effectiveSurchargeGold} Or et ${SURCHARGE_COST_LUMINETH} Lumineth requis`
+        : player.gold < effectiveSurchargeGold
+          ? `${effectiveSurchargeGold} Or requis (${player.gold}/${MAX_GOLD} Or)`
           : player.lumineths < SURCHARGE_COST_LUMINETH
             ? `${SURCHARGE_COST_LUMINETH} Lumineth requis (${player.lumineths}/${MAX_LUMINETH} Lum.)`
             : 'Indisponible actuellement';
 
-  // Soin direct en Lumineths (1 PA + 2 Lumineths -> -1 Blessure)
+  // Soin direct en Lumineths (1 PA + Lumineths -> -1 Blessure)
   const canHealNow = canAct && canHealWithLumineth(state, player.id);
   const healTitle = canHealNow
-    ? `Soigner 1 Blessure immédiatement pour 1 PA + ${HEAL_LUMINETH_COST} Lumineths (${player.wounds}/3 Blessures)`
+    ? `Soigner 1 Blessure immédiatement pour 1 PA + ${effectiveHealLum} Lumineth${effectiveHealLum > 1 ? 's' : ''} (${player.wounds}/3 Blessures)`
     : player.wounds <= 0
       ? 'Aucune Blessure à soigner (0/3)'
-      : player.lumineths < HEAL_LUMINETH_COST
-        ? `${HEAL_LUMINETH_COST} Lumineths requis (${player.lumineths}/${MAX_LUMINETH} Lum.)`
+      : player.lumineths < effectiveHealLum
+        ? `${effectiveHealLum} Lumineth${effectiveHealLum > 1 ? 's' : ''} requis (${player.lumineths}/${MAX_LUMINETH} Lum.)`
         : player.actionCubes < 1 || (state.actionsTakenThisTurn ?? 0) >= maxActions
           ? 'Aucun PA restant (1 PA requis)'
           : 'Indisponible actuellement';
@@ -203,7 +214,7 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
         : 'Indisponible actuellement';
 
   const harvestLumTitle = canHarvestLumNow
-    ? `Action 6 : Récolter +1 Lumineth pour 1 PA (${player.lumineths}/${MAX_LUMINETH} Lumineths)`
+    ? `Action 6 : Récolter +${harvestLumYield} Lumineth${harvestLumYield > 1 ? 's' : ''} pour 1 PA (${player.lumineths}/${MAX_LUMINETH} Lumineths)`
     : player.lumineths >= MAX_LUMINETH
       ? `Plafond atteint (${MAX_LUMINETH}/${MAX_LUMINETH} Lumineths)`
       : player.actionCubes < 1 || (state.actionsTakenThisTurn ?? 0) >= maxActions
@@ -223,7 +234,7 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
             aspectRatio: '760 / 428',
             borderColor: `${player.color}99`,
           }}
-          title={`${player.name} · Or ${player.gold}/${MAX_GOLD} · Lumineths ${player.lumineths}/${MAX_LUMINETH} · Influence ${influenceOnMap}/${MAX_INFLUENCE} · Actions ${player.actionCubes}/${Math.max(3, maxActions)} · Blessures ${player.wounds}/3 · Unités ${deployedUnits.length} en jeu / ${player.unitReserve} en réserve`}
+          title={`${player.name} · Or ${player.gold}/${MAX_GOLD} · Lumineths ${player.lumineths}/${MAX_LUMINETH} · Influence ${influenceOnMap}/${maxInfluence} · Actions ${player.actionCubes}/${Math.max(3, maxActions)} · Blessures ${player.wounds}/3 · Unités ${deployedUnits.length} en jeu / ${player.unitReserve} en réserve`}
         >
           <img
             src={OFFICIAL_ASSETS.commandBoardHud}
@@ -278,7 +289,7 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
               </text>
             </g>
 
-            {/* 18 Cubes Conservation Tag */}
+            {/* Dynamic Cube Conservation Tag (20 cubes at 2P, 18 cubes at 3-4P) */}
             <g transform="translate(646, 12)">
               <rect
                 x={0}
@@ -301,7 +312,7 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
                 fontFamily="JetBrains Mono, monospace"
                 fontWeight="700"
               >
-                18 cubes
+                {totalCubeCount} cubes
               </text>
             </g>
 
@@ -440,7 +451,7 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
             </g>
 
             {/* 4 STATUS BOXES OVERLAY */}
-            {/* 1. Influence / Contrôle (7 cubes) */}
+            {/* 1. Influence / Contrôle (9 cubes at 2P, 7 cubes at 3-4P) */}
             <g>
               <rect
                 x={528}
@@ -454,19 +465,24 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
                 strokeOpacity={0.7}
                 strokeWidth={1.1}
               />
-              {Array.from({ length: MAX_INFLUENCE }).map((_, i) => (
-                <rect
-                  key={`inf_${i}`}
-                  x={532.5 + i * 10.4}
-                  y={252.5}
-                  width={8.4}
-                  height={11}
-                  rx={1.5}
-                  fill={i < influenceOnMap ? '#f59e0b' : '#1e293b'}
-                  stroke={i < influenceOnMap ? '#fef3c7' : '#64748b'}
-                  strokeWidth={1}
-                />
-              ))}
+              {Array.from({ length: maxInfluence }).map((_, i) => {
+                const step = maxInfluence === 9 ? 8.15 : 10.4;
+                const w = maxInfluence === 9 ? 6.5 : 8.4;
+                const startX = maxInfluence === 9 ? 531.5 : 532.5;
+                return (
+                  <rect
+                    key={`inf_${i}`}
+                    x={startX + i * step}
+                    y={252.5}
+                    width={w}
+                    height={11}
+                    rx={1.5}
+                    fill={i < influenceOnMap ? '#f59e0b' : '#1e293b'}
+                    stroke={i < influenceOnMap ? '#fef3c7' : '#64748b'}
+                    strokeWidth={0.9}
+                  />
+                );
+              })}
               <rect
                 x={570}
                 y={215}
@@ -487,7 +503,7 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
                 fontFamily="JetBrains Mono, monospace"
                 fontWeight="700"
               >
-                {influenceOnMap}/{MAX_INFLUENCE}
+                {influenceOnMap}/{maxInfluence}
               </text>
             </g>
 
@@ -669,6 +685,57 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
         </div>
       </div>
 
+      {/* ==================== ALWAYS-VISIBLE OPPONENT INFLUENCE STRIP ==================== */}
+      {opponentIds.length > 0 && (
+        <div
+          aria-label="Influence des adversaires"
+          className="border-b border-[#a1834f]/25 bg-[#090f1d] px-2.5 py-1.5 shrink-0 flex flex-wrap items-center gap-2 text-[11px]"
+        >
+          <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#94a3b8] shrink-0">
+            {opponentIds.length > 1 ? 'Adversaires :' : 'Adversaire :'}
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-0">
+            {opponentIds.map((oppId) => {
+              const opp = state.players[oppId];
+              const oppInf = countInfluenceOnMap(state, oppId);
+              const isOppTurn = state.activePlayer === oppId;
+              return (
+                <div
+                  key={oppId}
+                  title={`${opp.name} : ${oppInf}/${maxInfluence} Influence · ${opp.gold}/${MAX_GOLD} Or · ${opp.lumineths}/${MAX_LUMINETH} Lum. · ${opp.wounds}/3 Blessures`}
+                  className={`flex items-center gap-2 rounded border px-2 py-0.5 min-w-0 ${
+                    isOppTurn
+                      ? 'border-[#d97706]/70 bg-[#182135]'
+                      : 'border-[#a1834f]/25 bg-[#101829]'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5 font-display text-[11px] font-bold truncate max-w-[125px]" style={{ color: opp.color }}>
+                    <span
+                      className="inline-block h-2 w-2 rounded-[2px] shrink-0"
+                      style={{ backgroundColor: opp.color }}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{opp.name}</span>
+                  </span>
+                  <span className="flex items-center gap-0.5 font-mono-num font-bold text-[#fef3c7] shrink-0">
+                    <Crown className="h-3 w-3 text-[#f59e0b]" />
+                    {oppInf}/{maxInfluence}
+                  </span>
+                  <span className="hidden sm:flex items-center gap-0.5 font-mono-num text-[#cbd5e1] shrink-0">
+                    <Coins className="h-2.5 w-2.5 text-[#fbbf24]" />
+                    {opp.gold}
+                  </span>
+                  <span className="hidden sm:flex items-center gap-0.5 font-mono-num text-[#bae6fd] shrink-0">
+                    <Gem className="h-2.5 w-2.5 text-[#38bdf8]" />
+                    {opp.lumineths}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* ==================== UNIFIED SCROLLABLE AREA: ACTIONS + TABS + CARDS/LOG ==================== */}
       <div className="flex-1 min-h-0 overflow-y-auto flex flex-col">
       {/* ==================== 2. FOUR ILLUSTRATED ACTION TILES (BETWEEN COMMAND BOARD & CARDS) ==================== */}
@@ -762,7 +829,7 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
                 Recruter Kra’el
               </span>
               <span className="font-mono-num text-[10px] font-semibold text-[#fbbf24] leading-tight">
-                {deployFree ? '1 PA · Gratuit' : '1 PA · 1 / 2 Or'}
+                {deployFree ? '1 PA · Gratuit' : `1 PA · ${recruitWingedCost} / ${recruitGroundCost} Or`}
               </span>
             </div>
           </button>
@@ -801,7 +868,7 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
             </div>
           </button>
 
-          {/* 4. Récolter +1 Lum. */}
+          {/* 4. Récolter Lumineth */}
           <button
             type="button"
             disabled={!canHarvestLumNow}
@@ -811,7 +878,7 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
           >
             <img
               src={OFFICIAL_ASSETS.actionRecolterLumineth}
-              alt="Récolter +1 Lumineth"
+              alt={`Récolter +${harvestLumYield} Lumineth`}
               referrerPolicy="no-referrer"
               decoding="async"
               draggable={false}
@@ -827,7 +894,7 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
             />
             <div className="relative z-10 flex h-full flex-col justify-end px-2 py-1.5">
               <span className="font-display text-[11px] xl:text-[11.5px] font-bold leading-tight text-[#fef9ee] truncate drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
-                Récolter +1 Lum.
+                Récolter +{harvestLumYield} Lum.
               </span>
               <span className="font-mono-num text-[10px] font-semibold text-[#bae6fd] leading-tight">
                 1 PA · {player.lumineths}/{MAX_LUMINETH}
@@ -854,7 +921,7 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
             <span className="font-mono-num text-[10px] font-semibold text-[#bae6fd] whitespace-nowrap shrink-0">
               {player.usedSurchargeThisTurn
                 ? 'Utilisée'
-                : `${SURCHARGE_COST_GOLD} Or · ${SURCHARGE_COST_LUMINETH} Lum.`}
+                : `${effectiveSurchargeGold} Or · ${SURCHARGE_COST_LUMINETH} Lum.`}
             </span>
           </button>
 
@@ -872,7 +939,7 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
               </span>
             </span>
             <span className="font-mono-num text-[10px] font-semibold text-[#bae6fd] whitespace-nowrap shrink-0">
-              1 PA · {HEAL_LUMINETH_COST} Lum.
+              1 PA · {effectiveHealLum} Lum.
             </span>
           </button>
         </div>
@@ -902,7 +969,7 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
                   disabled={!unitCanMove}
                   title={
                     blockReason ??
-                    `Déplacer (${u.type === 'winged' ? '3 PM · Vol & survol' : '2 PM · Force 2'} · 1 déplacement/tour) · Shift+clic : grouper (même cité, max Force 3)`
+                    `Déplacer (${u.type === 'winged' ? '3 PM · Vol & survol' : '2 PM · Force 2'} · 1 déplacement/tour) · Shift+clic : grouper les unités sur la même cité`
                   }
                   onClick={(e) => onSelectUnit(u.id, e.shiftKey)}
                   className={`flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0 ${
@@ -1021,14 +1088,16 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
                 </span>
               </div>
 
-              {/* 3 Illustrated Market Cards Side-by-Side (zero vertical scrolling needed!) */}
+              {/* 3 Illustrated Market Cards Side-by-Side */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 {DECK_ORDER.map((deckKey) => {
                   const meta = DECK_META[deckKey];
                   const deckCards = state.decks[deckKey];
                   const topCard = deckCards[0];
                   const def = topCard ? CARD_DEF_BY_ID[topCard.defId] : null;
-                  const effCost = def ? getEffectiveCardCost(def, state.balance) : null;
+                  const effCost = def
+                    ? getEffectiveCardCost(def, state.balance, state.activeEvent?.id)
+                    : null;
                   const isScryLocked = Boolean(state.scryLockedDecks?.[deckKey]);
 
                   const canAfford =
@@ -1201,7 +1270,7 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
                       )}
                     </div>
                     <div className="flex items-center justify-between text-[11px] text-[#cbd5e1] font-mono-num">
-                      <span>Inf. {countInfluenceOnMap(state, oppId)}/{MAX_INFLUENCE}</span>
+                      <span>Inf. {countInfluenceOnMap(state, oppId)}/{maxInfluence}</span>
                       <span>Or {opp.gold}/6</span>
                       <span>Lum. {opp.lumineths}/7</span>
                       <span>Bl. {opp.wounds}/3</span>

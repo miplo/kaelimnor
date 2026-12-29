@@ -39,10 +39,12 @@ import {
   GameAction,
   getDeployableNodes,
   getEffectiveInfluenceCost,
+  getEffectiveSurchargeGoldCost,
   getEligibleWatchtowerNodes,
   getExpressAnchorableNodes,
   getInfluencePlaceableNodes,
   getMaxActionsThisTurn,
+  getMaxInfluence,
   getVanguardDeployableNodes,
   hasCoastalPresence,
   hasConnectedCities,
@@ -53,9 +55,7 @@ import {
   isValidGroupMove,
   isValidMove,
   MAX_GOLD,
-  MAX_INFLUENCE,
   MAX_LUMINETH,
-  SURCHARGE_COST_GOLD,
   SURCHARGE_COST_LUMINETH,
   verifyPlayerInvariants,
 } from './gameReducer';
@@ -718,7 +718,7 @@ function isLegalAIAction(state: GameState, aiId: PlayerId, action: GameAction): 
  */
 function hasStrongSurchargeOpportunity(state: GameState, aiId: PlayerId): boolean {
   const ai = state.players[aiId];
-  const goldAfter = ai.gold - SURCHARGE_COST_GOLD;
+  const goldAfter = ai.gold - getEffectiveSurchargeGoldCost(state);
   const lumAfter = ai.lumineths - SURCHARGE_COST_LUMINETH;
   if (goldAfter < 0 || lumAfter < 0) return false;
 
@@ -730,7 +730,7 @@ function hasStrongSurchargeOpportunity(state: GameState, aiId: PlayerId): boolea
   if (
     !state.placedInfluenceThisTurn &&
     ai.influenceReserve > 0 &&
-    myInfCount < MAX_INFLUENCE &&
+    myInfCount < getMaxInfluence(state) &&
     goldAfter >= effectiveInfCost
   ) {
     const capturedSet = new Set(state.capturedThisTurnNodeIds ?? []);
@@ -820,7 +820,7 @@ export function computeNextAIAction(state: GameState): GameAction | null {
     if (
       canUseSurcharge(state, aiId) &&
       (ai.gold >= MAX_GOLD ||
-        (difficulty === 'hard' && myInfluenceCount === MAX_INFLUENCE - 1)) &&
+        (difficulty === 'hard' && myInfluenceCount === getMaxInfluence(state) - 1)) &&
       hasStrongSurchargeOpportunity(state, aiId)
     ) {
       return { type: 'USE_SURCHARGE' };
@@ -838,7 +838,7 @@ export function computeNextAIAction(state: GameState): GameAction | null {
   ) {
     // High priority when overflowing at 6 Gold with a concrete follow-up action
     let score = ai.actionCubes === 1 ? 104 : 88;
-    if (myInfluenceCount === MAX_INFLUENCE - 1) score = 260;
+    if (myInfluenceCount === getMaxInfluence(state) - 1) score = 260;
     if (difficulty === 'easy') score -= 18;
     candidates.push({
       action: { type: 'USE_SURCHARGE' },
@@ -853,12 +853,12 @@ export function computeNextAIAction(state: GameState): GameAction | null {
     if (!canPlaceInfluence(state, aiId, nodeId, false)) continue;
 
     // Immediate winning 7th cube!
-    let score = myInfluenceCount === MAX_INFLUENCE - 1 ? 500 : 132;
+    let score = myInfluenceCount === getMaxInfluence(state) - 1 ? 500 : 132;
     if (STRATEGIC_HUBS.has(nodeId)) score += 16;
     if (state.watchtowersByNode[nodeId] === aiId) score += 10;
 
     // In Easy mode, reduce Influence dominance slightly unless it's literally the 7th winning cube
-    if (difficulty === 'easy' && myInfluenceCount < MAX_INFLUENCE - 1) {
+    if (difficulty === 'easy' && myInfluenceCount < getMaxInfluence(state) - 1) {
       score -= 22;
     }
 
@@ -875,14 +875,14 @@ export function computeNextAIAction(state: GameState): GameAction | null {
     if (!canExpressAnchor(state, aiId, nodeId)) continue;
     if (!canPlaceInfluence(state, aiId, nodeId, true)) continue;
 
-    let score = myInfluenceCount === MAX_INFLUENCE - 1 ? 492 : 100;
+    let score = myInfluenceCount === getMaxInfluence(state) - 1 ? 492 : 100;
     if (STRATEGIC_HUBS.has(nodeId)) score += 14;
     if (ai.lumineths >= 4) score += 12;
     // Preserve 2 Lumineths for anti-Breach heal when at 2 Wounds unless this wins the game
-    if (ai.wounds >= 2 && ai.lumineths <= 2 && myInfluenceCount < MAX_INFLUENCE - 1) {
+    if (ai.wounds >= 2 && ai.lumineths <= 2 && myInfluenceCount < getMaxInfluence(state) - 1) {
       score -= 36;
     }
-    if (difficulty === 'easy' && myInfluenceCount < MAX_INFLUENCE - 1) {
+    if (difficulty === 'easy' && myInfluenceCount < getMaxInfluence(state) - 1) {
       score -= 22;
     }
 
@@ -995,7 +995,7 @@ export function computeNextAIAction(state: GameState): GameAction | null {
           // Huge tempo spike when AI can immediately place Influence right after!
           const canFollowUpInfluence = ai.actionCubes >= 2 && ai.gold >= effectiveInfCost;
           score = canFollowUpInfluence ? 124 : 72;
-          if (myInfluenceCount === MAX_INFLUENCE - 1 && canFollowUpInfluence) {
+          if (myInfluenceCount === getMaxInfluence(state) - 1 && canFollowUpInfluence) {
             score = 240; // Sets up winning 7th Influence this very turn!
           }
         }
@@ -1295,7 +1295,7 @@ export function computeNextAIAction(state: GameState): GameAction | null {
           }
           if (
             difficulty === 'hard' &&
-            countInfluenceOnMap(state, preview.defenderId) >= MAX_INFLUENCE - 2
+            countInfluenceOnMap(state, preview.defenderId) >= getMaxInfluence(state) - 2
           ) {
             score += 24;
           }
@@ -1406,7 +1406,7 @@ export function computeNextAIAction(state: GameState): GameAction | null {
           if (enemyTower) score += 18;
           if (
             difficulty === 'hard' &&
-            countInfluenceOnMap(state, preview.defenderId) >= MAX_INFLUENCE - 2
+            countInfluenceOnMap(state, preview.defenderId) >= getMaxInfluence(state) - 2
           ) {
             score += 22;
           }
@@ -1499,7 +1499,7 @@ export function computeNextAIAction(state: GameState): GameAction | null {
       }
       if (
         difficulty === 'hard' &&
-        countInfluenceOnMap(state, preview.defenderId) >= MAX_INFLUENCE - 2
+        countInfluenceOnMap(state, preview.defenderId) >= getMaxInfluence(state) - 2
       ) {
         score += 24;
       }
@@ -1617,7 +1617,7 @@ export function computeNextAIAction(state: GameState): GameAction | null {
         INSTANT_CARDS.has(def.defId) || AI_SUPPORTED_INTERACTIVE_CARDS.has(def.defId);
       if (!playableByAI && difficulty !== 'easy') continue;
 
-      const effCost = getEffectiveCardCost(def, state.balance);
+      const effCost = getEffectiveCardCost(def, state.balance, state.activeEvent?.id);
       let score = 48 - (effCost.gold * 4 + effCost.lumineth * 5);
 
       if (personality === 'batisseur' && deck === 'parmiologie') score += 18;
@@ -1706,7 +1706,7 @@ export function computeNextAIAction(state: GameState): GameAction | null {
   if (difficulty === 'easy') {
     const suboptimalPool = candidates.filter((c) => c.isSuboptimalSafe && c.score >= 28);
     if (
-      myInfluenceCount < MAX_INFLUENCE - 1 &&
+      myInfluenceCount < getMaxInfluence(state) - 1 &&
       suboptimalPool.length > 0 &&
       Math.random() < 0.3
     ) {

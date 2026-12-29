@@ -1,9 +1,17 @@
 import React, { useState } from 'react';
+import { Sparkles } from 'lucide-react';
+import {
+  EVENT_INTERVAL_TURNS,
+  getNextEventTurn,
+  WORLD_EVENT_BY_ID,
+} from '../data/eventCatalog';
 import { BALANCE_EFFECTS, OFFICIAL_ASSETS } from '../data/mapData';
+import { MAX_TURNS } from '../engine/gameReducer';
 import { BalanceValue, GameState } from '../types/game';
 
 interface BalanceAxisBannerProps {
   state: GameState;
+  onInspectEvent?: () => void;
 }
 
 /** Exact medallion centers measured on balance-axis-hud.webp (960 x 411 viewBox) */
@@ -27,7 +35,10 @@ function getFactionColor(val: BalanceValue): string {
   return '#14b8a6';
 }
 
-export const BalanceAxisBanner: React.FC<BalanceAxisBannerProps> = ({ state }) => {
+export const BalanceAxisBanner: React.FC<BalanceAxisBannerProps> = ({
+  state,
+  onInspectEvent,
+}) => {
   const [hoveredLevel, setHoveredLevel] = useState<BalanceValue | null>(null);
 
   const displayLevel = hoveredLevel ?? state.balance;
@@ -35,14 +46,20 @@ export const BalanceAxisBanner: React.FC<BalanceAxisBannerProps> = ({ state }) =
   const isPreview = hoveredLevel !== null && hoveredLevel !== state.balance;
   const accentColor = getFactionColor(displayLevel);
 
+  const activeEventDef = state.activeEvent
+    ? WORLD_EVENT_BY_ID[state.activeEvent.id] ?? null
+    : null;
+  const nextEventTurn = getNextEventTurn(state.turn, MAX_TURNS);
+  const eventCount = state.eventHistory?.length ?? 0;
+
   return (
     <section
-      aria-label="Axe Arcanie et Parmiologie"
-      className="relative z-20 flex flex-col sm:flex-row items-center gap-3.5 border-b border-[#a1834f]/35 bg-[#0b1222] px-3.5 py-2 shrink-0 select-none"
+      aria-label="Axe Arcanie et Parmiologie et Évènement mondial"
+      className="relative z-20 flex flex-col sm:flex-row items-center gap-3 border-b border-[#a1834f]/35 bg-[#0b1222] px-3 py-2 shrink-0 select-none"
     >
       {/* Official Illustrated Balance Axis (960x411 lightweight WebP) with interactive SVG medallion cursor */}
       <div
-        className="relative shrink-0 overflow-hidden rounded border border-[#a1834f]/45 bg-[#080d18] shadow-lg h-[112px] xl:h-[126px] 2xl:h-[142px]"
+        className="relative shrink-0 overflow-hidden rounded border border-[#a1834f]/45 bg-[#080d18] shadow-lg h-[106px] xl:h-[118px] 2xl:h-[132px]"
         style={{ aspectRatio: '960 / 411' }}
       >
         <img
@@ -87,12 +104,10 @@ export const BalanceAxisBanner: React.FC<BalanceAxisBannerProps> = ({ state }) =
                 onFocus={() => setHoveredLevel(value)}
                 onBlur={() => setHoveredLevel(null)}
               >
-                {/* Softly dim inactive medallions so the active cursor pops instantaneously */}
                 {!isActive && !isHovered && (
                   <circle cx={cx} cy={cy} r={60} fill="#060b16" fillOpacity={0.34} />
                 )}
 
-                {/* Hover preview ring */}
                 {isHovered && !isActive && (
                   <circle
                     cx={cx}
@@ -105,7 +120,6 @@ export const BalanceAxisBanner: React.FC<BalanceAxisBannerProps> = ({ state }) =
                   />
                 )}
 
-                {/* Active Balance Orbital Cursor + Downward Brass Indicator */}
                 {isActive && (
                   <g filter="url(#balCursorGlow)">
                     <circle
@@ -125,14 +139,12 @@ export const BalanceAxisBanner: React.FC<BalanceAxisBannerProps> = ({ state }) =
                       stroke="#fef08a"
                       strokeWidth={4.5}
                     />
-                    {/* Top downward chevron pointer */}
                     <polygon
                       points={`${cx},${cy - 67} ${cx - 17},${cy - 92} ${cx + 17},${cy - 92}`}
                       fill="#fef08a"
                       stroke="#090f1d"
                       strokeWidth={3}
                     />
-                    {/* Bottom upward chevron anchor */}
                     <polygon
                       points={`${cx},${cy + 109} ${cx - 13},${cy + 129} ${cx + 13},${cy + 129}`}
                       fill={ringColor}
@@ -142,7 +154,6 @@ export const BalanceAxisBanner: React.FC<BalanceAxisBannerProps> = ({ state }) =
                   </g>
                 )}
 
-                {/* Generous transparent hit target */}
                 <circle cx={cx} cy={cy} r={68} fill="transparent" />
               </g>
             );
@@ -150,7 +161,7 @@ export const BalanceAxisBanner: React.FC<BalanceAxisBannerProps> = ({ state }) =
         </svg>
       </div>
 
-      {/* Active / Hovered Tier Global Effect Readout (full unclipped text) */}
+      {/* Active / Hovered Tier Global Effect Readout */}
       <div className="flex-1 min-w-0 flex flex-col justify-center self-stretch py-0.5">
         <div className="flex items-baseline justify-between gap-2">
           <div className="flex items-baseline gap-2 min-w-0">
@@ -168,11 +179,11 @@ export const BalanceAxisBanner: React.FC<BalanceAxisBannerProps> = ({ state }) =
             </h2>
           </div>
           <span className="text-[11px] text-[#94a3b8] whitespace-nowrap shrink-0">
-            {isPreview ? 'Aperçu du palier' : 'Effet global actif'}
+            {isPreview ? 'Aperçu du palier' : 'Balance active'}
           </span>
         </div>
 
-        <ul className="mt-1.5 space-y-1 text-xs xl:text-[12.5px] leading-snug text-[#e2e8f0]">
+        <ul className="mt-1 space-y-0.5 text-xs leading-snug text-[#e2e8f0]">
           {displayInfo.effects.map((eff, idx) => (
             <li key={idx} className="flex items-start gap-2">
               <span
@@ -185,10 +196,91 @@ export const BalanceAxisBanner: React.FC<BalanceAxisBannerProps> = ({ state }) =
           ))}
         </ul>
 
-        <div className="mt-auto pt-1.5 text-[11px] text-[#94a3b8]">
+        <div className="mt-auto pt-1 text-[10.5px] text-[#94a3b8]">
           Survolez un médaillon sur l’axe pour consulter son palier.
         </div>
       </div>
+
+      {/* Clearly Visible Active World Event Panel (triggered every 4 turns: Tours 4, 8, 12, 16, 20) */}
+      <button
+        type="button"
+        onClick={() => activeEventDef && onInspectEvent?.()}
+        disabled={!activeEventDef}
+        title={
+          activeEventDef
+            ? `Évènement actif : ${activeEventDef.name} — Cliquer pour afficher les détails`
+            : `Un évènement aléatoire global survient tous les ${EVENT_INTERVAL_TURNS} tours (Tours 4, 8, 12, 16, 20)`
+        }
+        className={`w-full sm:w-[238px] xl:w-[272px] self-stretch shrink-0 rounded-md border px-3 py-2 text-left flex flex-col justify-between transition-colors ${
+          activeEventDef
+            ? 'bg-[#121c33] hover:bg-[#172544] cursor-pointer shadow-md'
+            : 'border-[#a1834f]/30 bg-[#0d1527]/90 cursor-default'
+        }`}
+        style={
+          activeEventDef
+            ? {
+                borderColor: `${activeEventDef.accentColor}99`,
+                boxShadow: `0 0 18px ${activeEventDef.accentColor}1f`,
+              }
+            : undefined
+        }
+      >
+        <div className="flex items-center justify-between gap-1.5">
+          <span className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-[#e8d5a8]">
+            <Sparkles
+              className="h-3.5 w-3.5 shrink-0"
+              style={{ color: activeEventDef?.accentColor ?? '#a1834f' }}
+            />
+            <span>Évènement mondial</span>
+          </span>
+          <span className="font-mono-num text-[10px] text-[#94a3b8] whitespace-nowrap">
+            {activeEventDef
+              ? `Tour ${state.activeEvent?.triggeredTurn} (${eventCount}/5)`
+              : nextEventTurn
+                ? `Tour ${nextEventTurn}`
+                : '0/5'}
+          </span>
+        </div>
+
+        {activeEventDef ? (
+          <div className="mt-1 space-y-0.5 min-w-0">
+            <div
+              className="font-display text-xs xl:text-[13px] font-bold truncate"
+              style={{ color: activeEventDef.accentColor }}
+            >
+              {activeEventDef.name}
+            </div>
+            <div className="text-[11px] leading-snug text-[#f3ead8] line-clamp-2">
+              {activeEventDef.ongoingEffect}
+            </div>
+          </div>
+        ) : (
+          <div className="mt-1 space-y-0.5">
+            <div className="font-display text-xs font-semibold text-[#cbd5e1]">
+              Aucun évènement actif
+            </div>
+            <div className="text-[11px] leading-snug text-[#94a3b8]">
+              {nextEventTurn
+                ? `Prochain évènement aléatoire au Tour ${nextEventTurn} (puis tous les ${EVENT_INTERVAL_TURNS} tours).`
+                : 'Aucun autre évènement prévu.'}
+            </div>
+          </div>
+        )}
+
+        <div className="mt-1 flex items-center justify-between text-[10px] text-[#94a3b8]">
+          <span>
+            {nextEventTurn && activeEventDef
+              ? `Prochain : Tour ${nextEventTurn}`
+              : activeEventDef
+                ? 'Dernier évènement'
+                : 'Pool de 20 cartes'}
+          </span>
+          {activeEventDef && (
+            <span className="font-medium text-[#e8d5a8]">Voir détails →</span>
+          )}
+        </div>
+      </button>
     </section>
   );
 };
+
