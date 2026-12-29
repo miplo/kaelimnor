@@ -1,0 +1,170 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1 / Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== PRIMITIVES & VALIDATION HELPERS ====================
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.size() == 4 && code.matches('^[ABCDEFGHJKLMNPQRSTUVWXYZ]{4}$');
+    }
+
+    function isAuthenticatedPlayer() {
+      return request.auth != null && (
+        request.auth.token.firebase.sign_in_provider == 'anonymous' ||
+        request.auth.token.email_verified == true
+      );
+    }
+
+    function isValidDisplayName(name) {
+      return name is string && name.size() >= 1 && name.size() <= 40;
+    }
+
+    function isValidStatus(status) {
+      return status is string && status.size() <= 16 && status in ['waiting', 'playing', 'finished'];
+    }
+
+    function isValidGameStateMap(gs) {
+      return gs is map &&
+        gs.keys().hasAll(['phase', 'mode', 'turn', 'activePlayer', 'playerOrder', 'players', 'units', 'decks']) &&
+        gs.phase is string && gs.phase.size() <= 16 && gs.phase in ['setup', 'actions', 'game_over'] &&
+        gs.mode is string && gs.mode.size() <= 16 && gs.mode == 'online_2p' &&
+        gs.turn is int && gs.turn >= 1 && gs.turn <= 25 &&
+        gs.activePlayer is string && gs.activePlayer.size() <= 8 && gs.activePlayer in ['p1', 'p2'] &&
+        gs.playerOrder is list && gs.playerOrder.size() == 2 && gs.playerOrder[0] is string &&
+        gs.players is map &&
+        gs.units is list && gs.units.size() <= 20 &&
+        gs.decks is map;
+    }
+
+    // Pillar 2: Standalone Entity Validation Blueprint (called on BOTH create and update; never accesses existing())
+    function isValidGameRoom(data, roomCode) {
+      return data.keys().hasAll([
+          'roomCode',
+          'status',
+          'hostId',
+          'guestId',
+          'hostName',
+          'guestName',
+          'gameState',
+          'version',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'roomCode',
+          'status',
+          'hostId',
+          'guestId',
+          'hostName',
+          'guestName',
+          'gameState',
+          'version',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidRoomCode(data.roomCode) &&
+        data.roomCode == roomCode &&
+        isValidStatus(data.status) &&
+        isValidId(data.hostId) &&
+        (data.guestId == null || isValidId(data.guestId)) &&
+        isValidDisplayName(data.hostName) &&
+        (data.guestName == null || isValidDisplayName(data.guestName)) &&
+        isValidGameStateMap(data.gameState) &&
+        data.version is int && data.version >= 0 && data.version <= 100000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isParticipant() {
+      return request.auth.uid == existing().hostId || request.auth.uid == existing().guestId;
+    }
+
+    function isImmutableRoomHeaderUnchanged() {
+      return incoming().roomCode == existing().roomCode &&
+        incoming().hostId == existing().hostId &&
+        incoming().hostName == existing().hostName &&
+        incoming().createdAt == existing().createdAt;
+    }
+
+    // Action 1: Guest joins a waiting room (cannot alter host's initial shuffled gameState)
+    function isGuestJoinAction() {
+      return existing().status == 'waiting' &&
+        existing().guestId == null &&
+        request.auth.uid != existing().hostId &&
+        incoming().guestId == request.auth.uid &&
+        incoming().guestName is string &&
+        incoming().status == 'playing' &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'guestId',
+          'guestName',
+          'status',
+          'version',
+          'updatedAt'
+        ]);
+    }
+
+    // Action 2: Active participant submits a validated turn/game action
+    function isGameplayUpdateAction() {
+      return existing().status == 'playing' &&
+        isParticipant() &&
+        incoming().guestId == existing().guestId &&
+        incoming().guestName == existing().guestName &&
+        (incoming().status == 'playing' || incoming().status == 'finished') &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status',
+          'gameState',
+          'version',
+          'updatedAt'
+        ]);
+    }
+
+    // ==================== COLLECTION: /games/{roomCode} ====================
+
+    match /games/{roomCode} {
+      // Pillar 3 & Pillar 8: Single-doc lookup only by valid 4-letter code; block listing/scraping completely
+      allow get: if isAuthenticatedPlayer() && isValidRoomCode(roomCode);
+      allow list: if false;
+
+      allow create: if isAuthenticatedPlayer() &&
+        isValidRoomCode(roomCode) &&
+        isValidGameRoom(incoming(), roomCode) &&
+        incoming().hostId == request.auth.uid &&
+        incoming().guestId == null &&
+        incoming().guestName == null &&
+        incoming().status == 'waiting' &&
+        incoming().version == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAuthenticatedPlayer() &&
+        isValidRoomCode(roomCode) &&
+        isValidGameRoom(incoming(), roomCode) &&
+        existing().status != 'finished' &&
+        isImmutableRoomHeaderUnchanged() &&
+        incoming().version == existing().version + 1 &&
+        incoming().updatedAt == request.time &&
+        (isGuestJoinAction() || isGameplayUpdateAction());
+
+      allow delete: if isAuthenticatedPlayer() &&
+        isValidRoomCode(roomCode) &&
+        existing().hostId == request.auth.uid &&
+        existing().status == 'waiting';
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Kaelimnor — Prototype Web Interactif V2",
+  "description": "Adaptation web interactive et déterministe du jeu de plateau stratégique Kaelimnor : carte en graphe point-to-point, algorithme Dijkstra, Balance Arcanie ↔ Parmiologie et 72 cartes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
