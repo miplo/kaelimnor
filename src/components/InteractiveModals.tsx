@@ -846,7 +846,7 @@ export const InteractiveModals: React.FC<ModalsProps> = ({
               <div>
                 <div className="font-display font-semibold text-[#e8d5a8]">3 Conditions de fin</div>
                 <p className="mt-1 text-[11px] text-[#94a3b8]">
-                  {MAX_INFLUENCE}e cube d’Influence ({INFLUENCE_COST_GOLD} Or + ancrage), fin du {MAX_TURNS}e tour, ou 2 pioches épuisées. Revenu min. 2 Or + Sanctuaire.
+                  {MAX_INFLUENCE}e cube d’Influence ({INFLUENCE_COST_GOLD} Or + ancrage · max 1/tour), fin du {MAX_TURNS}e tour, ou 2 pioches épuisées. Revenu min. 2 Or + Sanctuaire.
                 </p>
               </div>
               <div>

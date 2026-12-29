@@ -208,6 +208,8 @@ export interface GameState {
   watchtowerPool: number; // 0..6
   /** Nodes conquered or stripped of enemy presence during the current turn (cannot receive Influence until next turn) */
   capturedThisTurnNodeIds?: string[];
+  /** Strict limit: at most 1 Influence cube may be placed per player turn */
+  placedInfluenceThisTurn?: boolean;
   /** Decks: index 0 is the top visible/buyable card (rotates each turn unless scry-locked) */
   decks: Record<DeckType, CardInstance[]>;
   scryLockedDecks?: Partial<Record<DeckType, boolean>>;

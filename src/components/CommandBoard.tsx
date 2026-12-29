@@ -132,6 +132,7 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
     eligibleInfluenceNodes.length === 0 && expressAnchorableNodes.length > 0;
   const blockedOnlyByAnchoring =
     canAct &&
+    !state.placedInfluenceThisTurn &&
     player.actionCubes >= 1 &&
     (state.actionsTakenThisTurn ?? 0) < maxActions &&
     player.gold >= effectiveInfCost &&
@@ -141,17 +142,19 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
     expressAnchorableNodes.length === 0 &&
     unanchoredOccupiedNodes.length > 0;
 
-  const influenceButtonTitle = eligibleInfluenceNodes.length > 0
-    ? `Poser un cube d’Influence sur une cité ancrée (1 PA + ${effectiveInfCost} Or)${expressAnchorableNodes.length > 0 ? ` ou par Ancrage express (+${EXPRESS_ANCHOR_COST_LUMINETH} Lum.)` : ''}`
-    : onlyExpressAnchorAvailable
-      ? `Poser Influence par Ancrage express sur une cité arrivée ce tour (1 PA · ${effectiveInfCost} Or · ${EXPRESS_ANCHOR_COST_LUMINETH} Lumineths)`
-      : blockedOnlyByAnchoring
-        ? `Ancrage requis : attendez le tour suivant, payez +${EXPRESS_ANCHOR_COST_LUMINETH} Lumineths (Ancrage express) ou jouez Saut d’Ancrage`
-        : player.gold < effectiveInfCost
-          ? `${effectiveInfCost} Or requis (coût : 1 PA + ${effectiveInfCost} Or)`
-          : player.actionCubes < 1 || (state.actionsTakenThisTurn ?? 0) >= maxActions
-            ? '1 PA requis'
-            : `Aucune cité éligible (1 PA + ${effectiveInfCost} Or ; +${EXPRESS_ANCHOR_COST_LUMINETH} Lum. pour Ancrage express)`;
+  const influenceButtonTitle = state.placedInfluenceThisTurn
+    ? 'Limite atteinte : 1 cube d’Influence max par tour'
+    : eligibleInfluenceNodes.length > 0
+      ? `Poser un cube d’Influence sur une cité ancrée (1 PA + ${effectiveInfCost} Or · max 1/tour)${expressAnchorableNodes.length > 0 ? ` ou par Ancrage express (+${EXPRESS_ANCHOR_COST_LUMINETH} Lum.)` : ''}`
+      : onlyExpressAnchorAvailable
+        ? `Poser Influence par Ancrage express sur une cité arrivée ce tour (1 PA · ${effectiveInfCost} Or · ${EXPRESS_ANCHOR_COST_LUMINETH} Lumineths · max 1/tour)`
+        : blockedOnlyByAnchoring
+          ? `Ancrage requis : attendez le tour suivant, payez +${EXPRESS_ANCHOR_COST_LUMINETH} Lumineths (Ancrage express) ou jouez Saut d’Ancrage`
+          : player.gold < effectiveInfCost
+            ? `${effectiveInfCost} Or requis (coût : 1 PA + ${effectiveInfCost} Or)`
+            : player.actionCubes < 1 || (state.actionsTakenThisTurn ?? 0) >= maxActions
+              ? '1 PA requis'
+              : `Aucune cité éligible (1 PA + ${effectiveInfCost} Or ; +${EXPRESS_ANCHOR_COST_LUMINETH} Lum. pour Ancrage express)`;
 
   const deployFree = state.balance === 3;
   const canDeploy =
@@ -666,6 +669,8 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
         </div>
       </div>
 
+      {/* ==================== UNIFIED SCROLLABLE AREA: ACTIONS + TABS + CARDS/LOG ==================== */}
+      <div className="flex-1 min-h-0 overflow-y-auto flex flex-col">
       {/* ==================== 2. FOUR ILLUSTRATED ACTION TILES (BETWEEN COMMAND BOARD & CARDS) ==================== */}
       <div className="border-b border-[#a1834f]/25 bg-[#101829] px-2 py-2 space-y-1.5 shrink-0">
         {isWaitingForOpponent && onlineRole && state.phase === 'actions' && (
@@ -719,9 +724,11 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
                 Poser Influence
               </span>
               <span className="font-mono-num text-[10px] font-semibold text-[#fbbf24] leading-tight truncate">
-                {onlyExpressAnchorAvailable
-                  ? `1 PA · ${effectiveInfCost} Or · +${EXPRESS_ANCHOR_COST_LUMINETH}L`
-                  : `1 PA · ${effectiveInfCost} Or`}
+                {state.placedInfluenceThisTurn
+                  ? '1/1 ce tour'
+                  : onlyExpressAnchorAvailable
+                    ? `1 PA · ${effectiveInfCost} Or · +${EXPRESS_ANCHOR_COST_LUMINETH}L`
+                    : `1 PA · ${effectiveInfCost} Or`}
               </span>
             </div>
           </button>
@@ -955,7 +962,7 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
       </div>
 
       {/* ==================== 2. UNIFIED TACTICAL TABS: MARCHÉ / MAIN / JOURNAL ==================== */}
-      <div className="flex items-center gap-1 border-b border-[#a1834f]/25 bg-[#0d1424] px-2.5 py-1.5 shrink-0">
+      <div className="sticky top-0 z-20 flex items-center gap-1 border-b border-[#a1834f]/25 bg-[#0d1424]/95 backdrop-blur-sm px-2.5 py-1.5 shrink-0">
         <button
           type="button"
           onClick={() => setPanelTab('market')}
@@ -997,7 +1004,7 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
       </div>
 
       {/* ==================== 3. GENEROUS FULL-ART CARD SHOWCASE AREA ==================== */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-2.5">
+      <div className="flex-1 p-2.5">
         {panelTab === 'market' && (
           <div className="flex h-full flex-col justify-between gap-2.5">
             <div className="space-y-2.5">
@@ -1242,6 +1249,7 @@ export const CommandBoard: React.FC<CommandBoardProps> = ({
             </div>
           </div>
         )}
+      </div>
       </div>
     </aside>
   );

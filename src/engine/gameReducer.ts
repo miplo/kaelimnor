@@ -223,6 +223,9 @@ export function getInfluenceBlockReason(
 ): string | null {
   const player = state.players[playerId];
   if (!player) return 'Joueur introuvable';
+  if (state.placedInfluenceThisTurn) {
+    return 'Limite atteinte : 1 cube d’Influence max par tour';
+  }
   if (state.influenceByNode[nodeId] === playerId) return 'Déjà sous votre Influence';
   const hasUnitHere = state.units.some((u) => u.owner === playerId && u.nodeId === nodeId);
   if (!hasUnitHere) return 'Aucune unité présente sur ce site';
@@ -264,6 +267,7 @@ export function getInfluencePlaceableNodes(state: GameState, playerId: PlayerId)
   const infCost = getEffectiveInfluenceCost(state, playerId);
   if (
     !player ||
+    state.placedInfluenceThisTurn ||
     (state.actionsTakenThisTurn ?? 0) >= getMaxActionsThisTurn(state) ||
     player.actionCubes < 1 ||
     player.gold < infCost ||
@@ -420,6 +424,7 @@ export function canExpressAnchor(
 ): boolean {
   if (state.phase !== 'actions' || state.pendingPrompt) return false;
   if (state.activePlayer !== playerId) return false;
+  if (state.placedInfluenceThisTurn) return false;
   if ((state.actionsTakenThisTurn ?? 0) >= getMaxActionsThisTurn(state)) return false;
   const player = state.players[playerId];
   const infCost = getEffectiveInfluenceCost(state, playerId);
@@ -458,6 +463,7 @@ export function canPlaceInfluence(
   nodeId: string,
   expressAnchor = false,
 ): boolean {
+  if (state.placedInfluenceThisTurn) return false;
   if (expressAnchor) {
     return canExpressAnchor(state, playerId, nodeId);
   }
@@ -838,6 +844,7 @@ export function createInitialGameState(
     watchtowersByNode: {},
     watchtowerPool: MAX_WATCHTOWERS,
     capturedThisTurnNodeIds: [],
+    placedInfluenceThisTurn: false,
     decks,
     scryLockedDecks: {},
     discardPile: [],
@@ -1975,6 +1982,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
         activeTool: 'select',
         selectedUnitId: null,
         selectedUnitIds: [],
+        placedInfluenceThisTurn: true,
         influenceByNode: nextInfluenceByNode,
         players: updatedPlayers,
         log: addLog(
@@ -3372,6 +3380,7 @@ function gameReducerCore(state: GameState, action: GameAction): GameState {
         activePlayer: nextPlayerId,
         units: anchoredUnits,
         capturedThisTurnNodeIds: [],
+        placedInfluenceThisTurn: false,
         decks: refreshedDecks,
         scryLockedDecks: {},
         shroudedNodes: nextShrouded,
@@ -3607,6 +3616,7 @@ export function normalizeGameState(raw: GameState | null | undefined): GameState
     capturedThisTurnNodeIds: Array.isArray(raw.capturedThisTurnNodeIds)
       ? raw.capturedThisTurnNodeIds
       : [],
+    placedInfluenceThisTurn: Boolean(raw.placedInfluenceThisTurn),
     blockedEdges: raw.blockedEdges ?? {},
     trucedNodes: raw.trucedNodes ?? {},
     forgeronShieldByPlayer: raw.forgeronShieldByPlayer ?? {},

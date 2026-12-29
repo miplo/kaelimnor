@@ -726,8 +726,13 @@ function hasStrongSurchargeOpportunity(state: GameState, aiId: PlayerId): boolea
   const myUnits = state.units.filter((u) => u.owner === aiId);
   const myInfCount = countInfluenceOnMap(state, aiId);
 
-  // 1. Can immediately place Influence (anchored or Express Anchor) with remaining resources
-  if (ai.influenceReserve > 0 && myInfCount < MAX_INFLUENCE && goldAfter >= effectiveInfCost) {
+  // 1. Can immediately place Influence (anchored or Express Anchor) with remaining resources (max 1/turn)
+  if (
+    !state.placedInfluenceThisTurn &&
+    ai.influenceReserve > 0 &&
+    myInfCount < MAX_INFLUENCE &&
+    goldAfter >= effectiveInfCost
+  ) {
     const capturedSet = new Set(state.capturedThisTurnNodeIds ?? []);
     const hasAnchoredSite = myUnits.some(
       (u) =>
@@ -986,7 +991,7 @@ export function computeNextAIAction(state: GameState): GameAction | null {
 
       case 'saut_d_ancrage': {
         const unanchored = findBestAnchorJumpUnit(state, aiId);
-        if (unanchored && ai.influenceReserve > 0) {
+        if (unanchored && ai.influenceReserve > 0 && !state.placedInfluenceThisTurn) {
           // Huge tempo spike when AI can immediately place Influence right after!
           const canFollowUpInfluence = ai.actionCubes >= 2 && ai.gold >= effectiveInfCost;
           score = canFollowUpInfluence ? 124 : 72;

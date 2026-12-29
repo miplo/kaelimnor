@@ -34,6 +34,7 @@ import {
   BASE_WINGED_MOVE_POINTS,
   BOOST_MOVE_BONUS_PM,
   computeGroupReachableNodes,
+  getGroupEdgeMovementCost,
   getGroupMovementBudget,
 } from '../engine/dijkstra';
 import {
@@ -416,30 +417,57 @@ export const KaelimnorMap: React.FC<KaelimnorMapProps> = ({
                       <line x1={5} y1={-5} x2={-5} y2={5} stroke="#fef3c7" strokeWidth={2.4} strokeLinecap="round" />
                     </g>
                   )}
-                  {/* Small terrain PM pill on tactical mode or highlighted path */}
-                  {!isBlocked && (mapStyle === 'tactical' || isHighlighted) && (
-                    <g pointerEvents="none">
-                      <circle
-                        cx={mid.x}
-                        cy={mid.y}
-                        r={10}
-                        fill="#0f172a"
-                        stroke={isHighlighted ? '#fde047' : meta.color}
-                        strokeWidth={1.5}
-                      />
-                      <text
-                        x={mid.x}
-                        y={mid.y + 3.5}
-                        textAnchor="middle"
-                        fill={isHighlighted ? '#fef08a' : '#f3ead8'}
-                        fontSize="10"
-                        fontFamily="JetBrains Mono, monospace"
-                        fontWeight="600"
+                  {/* Terrain PM cost badge directly visible on every route segment (adapts live when a unit is selected) */}
+                  {!isBlocked && (() => {
+                    const selectedCost =
+                      selectedUnits.length > 0
+                        ? getGroupEdgeMovementCost(state, selectedUnits, edge, edge.to)
+                        : null;
+                    const isImpassableForSelected =
+                      selectedUnits.length > 0 && selectedCost === null;
+                    const costLabel =
+                      selectedCost !== null
+                        ? `${selectedCost}`
+                        : edge.terrain === 'air'
+                          ? `A${meta.wingedCost}`
+                          : `${meta.baseCost}`;
+                    const isWideLabel = costLabel.length > 1;
+                    return (
+                      <g
+                        pointerEvents="none"
+                        opacity={isImpassableForSelected && !isHighlighted ? 0.48 : 0.96}
                       >
-                        {edge.terrain === 'air' ? 'A' : meta.baseCost}
-                      </text>
-                    </g>
-                  )}
+                        <rect
+                          x={mid.x - (isWideLabel ? 13 : 10)}
+                          y={mid.y - 10}
+                          width={isWideLabel ? 26 : 20}
+                          height={20}
+                          rx={10}
+                          fill="#09101f"
+                          fillOpacity={0.92}
+                          stroke={isHighlighted ? '#fde047' : meta.color}
+                          strokeWidth={isHighlighted ? 2 : 1.5}
+                        />
+                        <text
+                          x={mid.x}
+                          y={mid.y + 3.5}
+                          textAnchor="middle"
+                          fill={
+                            isHighlighted
+                              ? '#fef08a'
+                              : edge.terrain === 'air'
+                                ? '#7dd3fc'
+                                : '#f3ead8'
+                          }
+                          fontSize={isWideLabel ? '9.5' : '10.5'}
+                          fontFamily="JetBrains Mono, monospace"
+                          fontWeight="700"
+                        >
+                          {costLabel}
+                        </text>
+                      </g>
+                    );
+                  })()}
                 </g>
               );
             })}
@@ -1037,7 +1065,11 @@ export const KaelimnorMap: React.FC<KaelimnorMapProps> = ({
                   (u) => u.owner !== state.activePlayer && u.nodeId === selectedUnit.nodeId,
                 ) && (
                   <div className="border-t border-[#a1834f]/25 pt-1.5">
-                    {canExpressAnchor(state, state.activePlayer, selectedUnit.nodeId) ? (
+                    {state.placedInfluenceThisTurn ? (
+                      <div className="text-[11px] text-[#94a3b8]">
+                        Pose d’Influence déjà effectuée ce tour (max 1 cube / tour).
+                      </div>
+                    ) : canExpressAnchor(state, state.activePlayer, selectedUnit.nodeId) ? (
                       <button
                         type="button"
                         onClick={() => onPlaceInfluence(selectedUnit.nodeId, true)}
@@ -1282,7 +1314,11 @@ export const KaelimnorMap: React.FC<KaelimnorMapProps> = ({
               (u) => u.owner === state.activePlayer && u.nodeId === hoveredNode.id,
             ) && (
               <div className="mt-1.5 border-t border-[#a1834f]/20 pt-1 text-[11px]">
-                {!isNodeAnchoredForPlayer(state, state.activePlayer, hoveredNode.id) ? (
+                {state.placedInfluenceThisTurn ? (
+                  <span className="text-[#94a3b8]">
+                    Influence : limite atteinte (1 cube max par tour)
+                  </span>
+                ) : !isNodeAnchoredForPlayer(state, state.activePlayer, hoveredNode.id) ? (
                   <span className="text-[#fbbf24] font-medium">
                     Ancrage requis (ou Ancrage express : +{EXPRESS_ANCHOR_COST_LUMINETH} Lumineths)
                   </span>
